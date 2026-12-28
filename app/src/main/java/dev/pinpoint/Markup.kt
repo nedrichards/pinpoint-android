@@ -1,6 +1,5 @@
 package dev.pinpoint
 
-import android.graphics.Color
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -62,15 +61,9 @@ private fun XmlPullParser.styles(): List<Any> = buildList {
                 when (getAttributeName(i)) {
                     "color",
                     "foreground",
-                    "fgcolor" ->
-                        runCatching { Color.parseColor(value) }
-                            .getOrNull()
-                            ?.let { add(ForegroundColorSpan(it)) }
+                    "fgcolor" -> slideColor(value)?.let { add(ForegroundColorSpan(it)) }
                     "background",
-                    "bgcolor" ->
-                        runCatching { Color.parseColor(value) }
-                            .getOrNull()
-                            ?.let { add(BackgroundColorSpan(it)) }
+                    "bgcolor" -> slideColor(value)?.let { add(BackgroundColorSpan(it)) }
                     "family",
                     "font_family",
                     "face" -> add(TypefaceSpan(value))

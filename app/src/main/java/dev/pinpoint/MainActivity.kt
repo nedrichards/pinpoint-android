@@ -21,6 +21,8 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -77,17 +79,32 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                 }
             }
         }
+    private var cameraAllowed by mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        cameraAllowed =
+            checkSelfPermission(android.Manifest.permission.CAMERA) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+
     private val camera =
         registerForActivityResult(RequestPermission()) { ok ->
             if (!ok) session.message = "Camera unavailable. The stage colour will be used."
-            else session.state["camera"] = true
+            else cameraAllowed = true
         }
     private val save =
         registerForActivityResult(CreateDocument("text/plain")) { u ->
             val d = session.deck
             if (u != null && d != null)
                 session.work({
-                    check(u.toString() != d.id) { "Choose a new file" }
+                    check(
+                        u.scheme == "content" &&
+                            !u.sameDocument(android.net.Uri.parse(d.id)) &&
+                            d.files.values.none { u.sameDocument(it) }
+                    ) {
+                        "Choose a new file"
+                    }
                     val output = d.timed(session.timing.seconds())
                     requireNotNull(contentResolver.openOutputStream(u, "wt")).use {
                         it.write(output.toByteArray())
@@ -371,11 +388,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                                             d,
                                             cameraNeeded =
                                                 d.slides.any { it.type == "Camera" } &&
-                                                    checkSelfPermission(
-                                                        android.Manifest.permission.CAMERA
-                                                    ) !=
-                                                        android.content.pm.PackageManager
-                                                            .PERMISSION_GRANTED,
+                                                    !cameraAllowed,
                                             requestCamera = {
                                                 camera.launch(android.Manifest.permission.CAMERA)
                                             },
@@ -437,14 +450,14 @@ private fun Review(s: Session, d: Deck, folder: () -> Unit, choose: () -> Unit) 
                 Text("Slides " + used.joinToString { (it + 1).toString() })
                 Text(
                     when {
-                        !safePath(p) -> "Outside the presentation folder"
+                        !safePath(p) && p in d.missing -> "Outside the presentation folder"
                         p in d.missing -> d.problems[p] ?: "Missing or inaccessible"
                         repaired && library.replacement(d.id, p) == d.files[p] ->
                             "Using replacement"
                         else -> "Available"
                     }
                 )
-                if (p in d.missing && safePath(p) && !d.offline)
+                if (p in d.missing && !d.offline)
                     TextButton({
                         path = p
                         choose()
@@ -524,7 +537,7 @@ private fun Summary(s: Session, d: Deck, save: () -> Unit) {
 @Composable
 private fun Navigation(s: Session) =
     with(s) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
             FilledTonalButton({ move(-1) }, enabled = index > 0) { Text("Previous") }
             FilledTonalButton({ pause() }) { Text(if (paused) "Resume" else "Pause") }
             Button(
@@ -572,6 +585,25 @@ private fun Live(s: Session, d: Deck, only: Boolean) =
                     d,
                     index,
                     Modifier.fillMaxSize().then(gesture).semantics(mergeDescendants = true) {
+                        customActions = buildList {
+                            if (index > 0)
+                                add(
+                                    CustomAccessibilityAction("Previous slide") {
+                                        move(-1)
+                                        true
+                                    }
+                                )
+                            if (index < d.slides.lastIndex || mode == Mode.Rehearse)
+                                add(
+                                    CustomAccessibilityAction(
+                                        if (index == d.slides.lastIndex) "Finish rehearsal"
+                                        else "Next slide"
+                                    ) {
+                                        move(1)
+                                        true
+                                    }
+                                )
+                        }
                         onClick("Toggle controls") {
                             controls = !controls
                             true

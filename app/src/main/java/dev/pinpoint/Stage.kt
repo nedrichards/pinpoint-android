@@ -5,6 +5,8 @@ import android.net.Uri
 import android.text.*
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.core.Animatable
@@ -25,6 +27,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.MediaItem
@@ -35,8 +39,7 @@ import kotlin.math.*
 import kotlinx.coroutines.*
 import org.json.*
 
-private fun color(name: String, fallback: Int = Color.BLACK) =
-    runCatching { Color.parseColor(name) }.getOrDefault(fallback)
+private fun color(name: String, fallback: Int = Color.BLACK) = slideColor(name) ?: fallback
 
 private class Caption(s: Slide) {
     val j = s.json
@@ -120,16 +123,16 @@ private class Caption(s: Slide) {
 }
 
 @Composable
-private fun CameraFeed() {
+private fun CameraFeed(s: Slide) {
     val ctx = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = remember {
         PreviewView(ctx).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
     }
     AndroidView({ view }, Modifier.fillMaxSize())
-    DisposableEffect(owner) {
+    DisposableEffect(owner, s) {
         val future = ProcessCameraProvider.getInstance(ctx)
-        val preview = Preview.Builder().build()
+        var preview: Preview? = null
         var provider: ProcessCameraProvider? = null
         var active = true
         future.addListener(
@@ -138,20 +141,45 @@ private fun CameraFeed() {
                     runCatching {
                         val p = future.get()
                         provider = p
-                        preview.setSurfaceProvider(view.surfaceProvider)
                         val back = CameraSelector.DEFAULT_BACK_CAMERA
-                        p.bindToLifecycle(
-                            owner,
-                            if (p.hasCamera(back)) back else CameraSelector.DEFAULT_FRONT_CAMERA,
-                            preview,
-                        )
+                        val selector =
+                            if (p.hasCamera(back)) back else CameraSelector.DEFAULT_FRONT_CAMERA
+                        fun bind(builder: Preview.Builder) {
+                            val useCase = builder.build()
+                            useCase.setSurfaceProvider(view.surfaceProvider)
+                            p.bindToLifecycle(owner, selector, useCase)
+                            preview = useCase
+                        }
+                        val resolution = s.json.getJSONObject("camera_resolution")
+                        val width = resolution.getInt("width")
+                        val height = resolution.getInt("height")
+                        val fps = s.json.getInt("camera_framerate")
+                        try {
+                            val builder = Preview.Builder()
+                            if (width > 0 && height > 0)
+                                builder.setResolutionSelector(
+                                    ResolutionSelector.Builder()
+                                        .setResolutionStrategy(
+                                            ResolutionStrategy(
+                                                android.util.Size(width, height),
+                                                ResolutionStrategy
+                                                    .FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
+                                            )
+                                        )
+                                        .build()
+                                )
+                            if (fps > 0) builder.setTargetFrameRate(android.util.Range(fps, fps))
+                            bind(builder)
+                        } catch (_: IllegalArgumentException) {
+                            bind(Preview.Builder())
+                        }
                     }
             },
             ctx.mainExecutor,
         )
         onDispose {
             active = false
-            provider?.unbind(preview)
+            preview?.let { provider?.unbind(it) }
         }
     }
 }
@@ -201,11 +229,12 @@ private fun Media(s: Slide, uri: Uri?, bitmap: Bitmap?, live: Boolean, paused: B
     val scale = s.json.str("background_scale")
     if (
         s.type == "Camera" &&
+            !paused &&
             live &&
             ctx.checkSelfPermission(android.Manifest.permission.CAMERA) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
     )
-        CameraFeed()
+        CameraFeed(s)
     if (uri == null) return
     if (s.type == "Video") {
         if (!live) return
@@ -219,15 +248,16 @@ private fun Media(s: Slide, uri: Uri?, bitmap: Bitmap?, live: Boolean, paused: B
         DisposableEffect(player) { onDispose { player.release() } }
         AndroidView(
             {
-                PlayerView(it).apply {
-                    useController = false
-                    resizeMode =
-                        when (scale) {
-                            "Fill" -> 4
-                            "Stretch" -> 3
-                            else -> 0
-                        }
-                }
+                (android.view.LayoutInflater.from(it).inflate(R.layout.video, null) as PlayerView)
+                    .apply {
+                        useController = false
+                        resizeMode =
+                            when (scale) {
+                                "Fill" -> 4
+                                "Stretch" -> 3
+                                else -> 0
+                            }
+                    }
             },
             Modifier.fillMaxSize(),
             update = {
@@ -239,18 +269,7 @@ private fun Media(s: Slide, uri: Uri?, bitmap: Bitmap?, live: Boolean, paused: B
     }
     bitmap?.let {
         val pos = s.json.str("background_position")
-        val align =
-            when (pos) {
-                "Top" -> Alignment.TopCenter
-                "Bottom" -> Alignment.BottomCenter
-                "Left" -> Alignment.CenterStart
-                "Right" -> Alignment.CenterEnd
-                "TopLeft" -> Alignment.TopStart
-                "TopRight" -> Alignment.TopEnd
-                "BottomLeft" -> Alignment.BottomStart
-                "BottomRight" -> Alignment.BottomEnd
-                else -> Alignment.Center
-            }
+        val align = Alignment { image, stage, _ -> androidImageOffset(pos, image, stage) }
         Image(
             it.asImageBitmap(),
             null,
@@ -424,13 +443,14 @@ fun Stage(
                     .layer(state?.getJSONObject("actor"))
                     .background(androidx.compose.ui.graphics.Color(base))
                     .semantics {
-                        contentDescription =
-                            listOf(
-                                    caption.body.toString().replace('\u00a0', ' '),
-                                    s.json.str("visual_description"),
-                                )
-                                .filter { it.isNotBlank() }
-                                .joinToString(". ")
+                        if (i == index)
+                            contentDescription =
+                                listOf(
+                                        caption.body.toString().replace('\u00a0', ' '),
+                                        s.json.str("visual_description"),
+                                    )
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(". ")
                     }
             ) {
                 Box(Modifier.fillMaxSize().layer(state?.getJSONObject("background"))) {
@@ -530,3 +550,18 @@ fun writeThumbnail(ctx: android.content.Context, d: Deck, file: java.io.File) {
         .draw(canvas, 320f, 180f, 320f / ctx.resources.displayMetrics.widthPixels.coerceAtLeast(1))
     file.outputStream().use { thumbnail.compress(Bitmap.CompressFormat.PNG, 100, it) }
 }
+
+// Match pinpoint_core::render::background_rect, including oversized fill crops.
+internal fun androidImageOffset(position: String, image: IntSize, stage: IntSize) =
+    IntOffset(
+        when {
+            position.endsWith("Left") -> (stage.width * .05f).roundToInt()
+            position.endsWith("Right") -> (stage.width * .95f).roundToInt() - image.width
+            else -> (stage.width - image.width) / 2
+        },
+        when {
+            position.startsWith("Top") -> (stage.height * .05f).roundToInt()
+            position.startsWith("Bottom") -> (stage.height * .95f).roundToInt() - image.height
+            else -> (stage.height - image.height) / 2
+        },
+    )
