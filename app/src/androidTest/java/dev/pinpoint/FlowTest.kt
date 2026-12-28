@@ -29,7 +29,10 @@ class FlowTest {
             ui.onNodeWithContentDescription("Welcome to pinpoint", substring = true)
                 .fetchSemanticsNode()
                 .boundsInRoot
-        val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
+        val root =
+            ui.onNode(isRoot() and hasAnyDescendant(hasText("Rehearse")))
+                .fetchSemanticsNode()
+                .boundsInRoot
         Assert.assertEquals(root.width / root.height, stage.width / stage.height, .03f)
         ui.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
         ui.onNodeWithText("Rehearse").assertDoesNotExist()
@@ -335,5 +338,181 @@ class FlowTest {
             ui.mainClock.autoAdvance = true
             photo.delete()
         }
+    }
+
+    private fun runTransition(
+        source: String,
+        sample: (androidx.compose.ui.graphics.Color) -> Unit,
+    ) {
+        val session =
+            ui.runOnIdle {
+                ViewModelProvider(ui.activity)[Session::class.java].apply {
+                    deck = Deck("layers", "Layers", source, emptyMap())
+                    start(Mode.Present)
+                }
+            }
+        ui.waitForIdle()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.runOnIdle { session.move(1) }
+            // The planner runs off the main thread. Step virtual frames until
+            // the first departure from solid red, then sample the midpoint.
+            fun corner(): androidx.compose.ui.graphics.Color {
+                val image = ui.onRoot().captureToImage()
+                return image.toPixelMap()[image.width / 4, image.height / 4]
+            }
+            ui.waitUntil(15000) {
+                ui.mainClock.advanceTimeBy(48)
+                corner().red < .98f
+            }
+            ui.mainClock.advanceTimeBy(320)
+            sample(corner())
+            ui.mainClock.advanceTimeBy(1000)
+            Assert.assertTrue(corner().blue > .98f)
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun outgoingOnlyPageStaysOnTop() {
+        runTransition("[transition=fade] [transition-mode=out]\n-- [red]\nOne\n-- [blue]\nTwo") {
+            Assert.assertTrue(it.toString(), it.red in 0.25f..0.75f && it.blue in 0.25f..0.75f)
+            Assert.assertTrue(it.red + it.blue > .98f)
+        }
+    }
+
+    @Test
+    fun solidBackgroundAnimatesAboveTheStageColour() {
+        runTransition(
+            "[stage-color=green] [transition-layer=background]\n-- [red]\nOne\n-- [blue]\nTwo"
+        ) {
+            Assert.assertTrue(
+                it.toString(),
+                (it.red < 0.02f) && (it.green > 0.1f) && it.blue in 0.25f..0.75f,
+            )
+        }
+    }
+
+    @Test
+    fun rehearsingKeepsTheCurrentStageAliveAcrossAdvances() {
+        val session =
+            ui.runOnIdle {
+                ViewModelProvider(ui.activity)[Session::class.java].apply {
+                    deck =
+                        Deck(
+                            "rehearse",
+                            "Rehearse",
+                            "-- [red]\nFirst\n-- [blue]\nSecond",
+                            emptyMap(),
+                        )
+                    start(Mode.Rehearse)
+                }
+            }
+        ui.waitForIdle()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.runOnIdle { session.move(1) }
+            ui.mainClock.advanceTimeBy(416)
+            val image = ui.onNodeWithContentDescription("Second").captureToImage()
+            val sample = image.toPixelMap()[image.width / 4, image.height / 4]
+            Assert.assertTrue(
+                sample.toString(),
+                sample.red in 0.25f..0.75f && sample.blue in 0.25f..0.75f,
+            )
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun videoAndSvgKeepTheirIntrinsicSizesForLayout() {
+        val app = ui.activity.application
+        val source = Library(app).open(INTRO, local = false)
+        val video = decodeBackground(app, "Video", source.files.getValue("bunny.webm"), 256)
+        Assert.assertTrue(video.pixels.width <= 256)
+        Assert.assertTrue(video.intrinsic.width > video.pixels.width)
+        val svg = java.io.File.createTempFile("small", ".svg", app.cacheDir)
+        try {
+            svg.writeText(
+                """<svg xmlns="http://www.w3.org/2000/svg" width="80" height="40"><rect width="80" height="40" fill="red"/></svg>"""
+            )
+            val decoded = decodeBackground(app, "Svg", android.net.Uri.fromFile(svg), 512)
+            Assert.assertEquals(androidx.compose.ui.unit.IntSize(80, 40), decoded.intrinsic)
+            Assert.assertEquals(512, decoded.pixels.width)
+        } finally {
+            svg.delete()
+        }
+    }
+
+    @Test
+    fun curledSlideCapturesItsBackground() {
+        val session =
+            ui.runOnIdle {
+                ViewModelProvider(ui.activity)[Session::class.java].apply {
+                    deck =
+                        Deck(
+                            "curl",
+                            "Curl",
+                            "-- [red] [transition=page-curl]\nOne\n-- [blue]\nTwo",
+                            emptyMap(),
+                        )
+                    start(Mode.Present)
+                }
+            }
+        ui.waitForIdle()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.runOnIdle { session.move(1) }
+            ui.waitUntil(15000) {
+                ui.mainClock.advanceTimeBy(112)
+                val image = ui.onRoot().captureToImage()
+                val pixels = image.toPixelMap()
+                val y = image.height / 4
+                val revealed = pixels[image.width * 9 / 10, y].blue > .9f
+                if (revealed)
+                    Assert.assertTrue(
+                        "Page lost its background",
+                        pixels[image.width / 10, y].red > .9f,
+                    )
+                revealed
+            }
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun videoViewIsReleasedWhenLeavingForACurl() {
+        val intro = Library(ui.activity.application).open(INTRO, local = false)
+        val session =
+            ui.runOnIdle {
+                ViewModelProvider(ui.activity)[Session::class.java].apply {
+                    deck =
+                        Deck(
+                            "movie",
+                            "Movie",
+                            "-- [bunny.webm] [fill] [transition=page-curl]\nMovie\n-- [blue]\nAfter",
+                            intro.files,
+                        )
+                    start(Mode.Present)
+                }
+            }
+        fun texture(view: android.view.View): android.view.TextureView? {
+            if (view is android.view.TextureView) return view
+            if (view is android.view.ViewGroup)
+                for (i in 0 until view.childCount) {
+                    texture(view.getChildAt(i))?.let {
+                        return it
+                    }
+                }
+            return null
+        }
+        ui.waitUntil(20000) {
+            ui.runOnUiThread { texture(ui.activity.window.decorView)?.isAvailable == true }
+        }
+        ui.runOnIdle { session.move(1) }
+        ui.waitUntil(20000) { ui.runOnUiThread { texture(ui.activity.window.decorView) == null } }
+        ui.onNodeWithContentDescription("After").assertIsDisplayed()
     }
 }
