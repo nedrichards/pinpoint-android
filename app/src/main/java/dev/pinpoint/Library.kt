@@ -52,8 +52,8 @@ class Deck(
     val files: Map<String, Uri>,
     val offline: Boolean = false,
     val problems: Map<String, String> = emptyMap(),
+    private val parsed: JSONObject = Core.parse(source),
 ) {
-    val parsed = Core.parse(source)
     private val deck = parsed.getJSONObject("deck")
     val target = deck.getJSONObject("defaults").getDouble("duration") * 60
     val slides =
@@ -72,10 +72,26 @@ class Deck(
     val missing
         get() = refs.keys - files.keys
 
+    fun resolved(files: Map<String, Uri>, offline: Boolean, problems: Map<String, String>) =
+        Deck(id, name, source, files, offline, problems, parsed)
+
     fun timed(times: DoubleArray): String {
+        require(times.size == slides.size && times.all { it.isFinite() && it >= 0 })
         val output = Core.request(JSONArray(times.toList()).toString() + "\n" + source)
         val updated = Deck(id, name, output, files)
-        require(updated.slides.map { it.text to it.notes } == slides.map { it.text to it.notes }) {
+        require(
+            updated.target == target &&
+                updated.slides.size == slides.size &&
+                slides.indices.all { i ->
+                    val before = slides[i].json
+                    val after = updated.slides[i].json
+                    kotlin.math.abs(after.getDouble("duration") - times[i]) <= 0.000501 &&
+                        before.keys().asSequence().all { key ->
+                            key == "duration" ||
+                                before.opt(key)?.toString() == after.opt(key)?.toString()
+                        }
+                }
+        ) {
             "Timing changed slide content"
         }
         return output
@@ -101,8 +117,8 @@ class Library(private val context: Context) {
     private val resolver = context.contentResolver
 
     fun recent() =
-        List(JSONArray(prefs.getString("recent", "[]")).length()) {
-            JSONArray(prefs.getString("recent", "[]")).getString(it)
+        JSONArray(prefs.getString("recent", "[]")).let { array ->
+            List(array.length()) { array.getString(it) }
         }
 
     fun title(id: String) = prefs.getString("title$id", null) ?: "Introduction"
@@ -146,8 +162,16 @@ class Library(private val context: Context) {
 
     fun remove(id: String) {
         val old = snapshot(id)
-        prefs.edit().remove("copy$id").commit()
+        switchSnapshot(id, old, null)
         old?.deleteRecursively()
+    }
+
+    private fun switchSnapshot(id: String, old: File?, next: File?) {
+        if (!prefs.edit().putString("copy$id", next?.name).commit()) {
+            // commit updates the in-memory value even on a failed disk write.
+            prefs.edit().putString("copy$id", old?.name).apply()
+            error("Could not save offline library")
+        }
     }
 
     fun saveOffline(deck: Deck) {
@@ -157,12 +181,16 @@ class Library(private val context: Context) {
         val old = snapshot(deck.id)
         try {
             File(dir, "source").writeText(deck.source)
-            deck.files.forEach { (path, uri) ->
+            deck.refs.forEach { (path, uses) ->
+                val uri = deck.files.getValue(path)
                 requireNotNull(resolver.openInputStream(uri)).use { input ->
                     file(dir, path).outputStream().use { output -> check(input.copyTo(output) > 0) }
                 }
+                val issue =
+                    checkAsset(Uri.fromFile(file(dir, path)), deck.slides[uses.first()], path)
+                check(issue == null) { "$path · $issue" }
             }
-            check(prefs.edit().putString("copy${deck.id}", dir.name).commit())
+            switchSnapshot(deck.id, old, dir)
         } catch (e: Exception) {
             dir.deleteRecursively()
             throw e
@@ -175,7 +203,7 @@ class Library(private val context: Context) {
             when {
                 slide.legacy == path -> {
                     val text = requireNotNull(resolver.openInputStream(uri)).bounded(1048576)
-                    JSONArray(text)
+                    Core.request("legacy\n$text")
                 }
                 slide.type == "Svg" ->
                     requireNotNull(resolver.openInputStream(uri)).use {
@@ -216,7 +244,8 @@ class Library(private val context: Context) {
 
     fun open(id: String, tree: Uri? = folder(id), local: Boolean = snapshot(id) != null): Deck {
         val copy = if (local) snapshot(id) else null
-        val root = tree?.let { DocumentFile.fromTreeUri(context, it) }
+        val directories = mutableMapOf<Uri, Map<String?, List<DocumentFile>>>()
+        val root = tree?.takeIf { copy == null }?.let { DocumentFile.fromTreeUri(context, it) }
         val name =
             when {
                 id == INTRO -> "Introduction"
@@ -235,11 +264,12 @@ class Library(private val context: Context) {
         val files = mutableMapOf<String, Uri>()
         val problems = mutableMapOf<String, String>()
         for (path in deck.refs.keys) {
-            if (!safePath(path)) continue
+            if (!safePath(path) && copy == null && replacement(id, path) == null) continue
             val original =
                 runCatching {
                         when {
                             copy != null -> Uri.fromFile(file(copy, path))
+                            !safePath(path) -> null
                             id == INTRO -> {
                                 val asset = file(context.cacheDir, path)
                                 if (!asset.exists())
@@ -252,7 +282,15 @@ class Library(private val context: Context) {
                                 path
                                     .split('/')
                                     .filter { it != "." }
-                                    .fold(root) { dir, p -> dir?.findFile(p) }
+                                    .fold(root) { dir, p ->
+                                        dir?.let {
+                                            directories
+                                                .getOrPut(it.uri) {
+                                                    it.listFiles().groupBy { child -> child.name }
+                                                }[p]
+                                                ?.singleOrNull()
+                                        }
+                                    }
                                     ?.uri
                         }
                     }
@@ -279,8 +317,18 @@ class Library(private val context: Context) {
             .putLong("date$id", System.currentTimeMillis())
             .putInt("missing$id", (deck.refs.keys - files.keys).size)
             .apply()
-        val ready = Deck(id, name, source, files, copy != null, problems)
+        val ready = deck.resolved(files, copy != null, problems)
         runCatching { writeThumbnail(context, ready, thumbnail(id)) }
         return ready
     }
+}
+
+internal fun Uri.sameDocument(other: Uri): Boolean {
+    if (this == other) return true
+    if (authority != other.authority) return false
+    return runCatching {
+            android.provider.DocumentsContract.getDocumentId(this) ==
+                android.provider.DocumentsContract.getDocumentId(other)
+        }
+        .getOrDefault(false)
 }

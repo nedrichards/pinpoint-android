@@ -14,7 +14,12 @@ fn run(request: &str) -> Result<String, String> {
             .iter()
             .map(|s| !transition::is_builtin(&s.transition))
             .collect();
-        return Ok(serde_json::json!({"schema":1,"deck":deck,"analysis":source::analyze(text),"external":external}).to_string());
+        return Ok(serde_json::json!({"schema":1,"deck":deck,"external":external}).to_string());
+    }
+    if mode == "legacy" {
+        return transition::LegacyTransition::from_json(text)
+            .map(|_| String::new())
+            .map_err(|e| e.to_string());
     }
     if mode == "motion" {
         let (mut slide, incoming, back, legacy): (presentation::Slide, bool, bool, String) =
