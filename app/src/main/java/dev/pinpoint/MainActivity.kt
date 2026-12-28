@@ -616,33 +616,31 @@ private fun Live(s: Session, d: Deck, only: Boolean) =
                 Stage(
                     d,
                     index,
-                    Modifier.fillMaxSize()
-                        .then(gesture)
-                        .semantics(mergeDescendants = true) {
-                            customActions = buildList {
-                                if (index > 0)
-                                    add(
-                                        CustomAccessibilityAction("Previous slide") {
-                                            move(-1)
-                                            true
-                                        }
-                                    )
-                                if (index < d.slides.lastIndex || mode == Mode.Rehearse)
-                                    add(
-                                        CustomAccessibilityAction(
-                                            if (index == d.slides.lastIndex) "Finish rehearsal"
-                                            else "Next slide"
-                                        ) {
-                                            move(1)
-                                            true
-                                        }
-                                    )
-                            }
-                            onClick("Toggle controls") {
-                                controls = !controls
-                                true
-                            }
-                        },
+                    Modifier.fillMaxSize().then(gesture).semantics(mergeDescendants = true) {
+                        customActions = buildList {
+                            if (index > 0)
+                                add(
+                                    CustomAccessibilityAction("Previous slide") {
+                                        move(-1)
+                                        true
+                                    }
+                                )
+                            if (index < d.slides.lastIndex || mode == Mode.Rehearse)
+                                add(
+                                    CustomAccessibilityAction(
+                                        if (index == d.slides.lastIndex) "Finish rehearsal"
+                                        else "Next slide"
+                                    ) {
+                                        move(1)
+                                        true
+                                    }
+                                )
+                        }
+                        onClick("Toggle controls") {
+                            controls = !controls
+                            true
+                        }
+                    },
                     true,
                     paused,
                 )
@@ -683,7 +681,7 @@ private fun Live(s: Session, d: Deck, only: Boolean) =
                     val wide = maxWidth > 600.dp || maxHeight < 320.dp
                     @Composable
                     fun Notes(mod: Modifier) {
-                        Column(mod.verticalScroll(rememberScrollState())) {
+                        Column(mod.verticalScroll(key(index) { rememberScrollState() })) {
                             Text(
                                 "Slide ${index+1} of ${d.slides.size}",
                                 style = MaterialTheme.typography.labelLarge,
@@ -694,41 +692,13 @@ private fun Live(s: Session, d: Deck, only: Boolean) =
                             )
                         }
                     }
-                    key(index) {
-                        if (wide)
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Column(Modifier.weight(1.3f)) {
-                                    Stage(
-                                        d,
-                                        index,
-                                        Modifier.weight(2f, fill = false)
-                                            .align(Alignment.CenterHorizontally)
-                                            .aspectRatio(ratio)
-                                            .then(gesture),
-                                        !external,
-                                        paused,
-                                        preview = true,
-                                    )
-                                    if (
-                                        index < d.slides.lastIndex &&
-                                            this@BoxWithConstraints.maxHeight > 340.dp
-                                    ) {
-                                        Text("Up next")
-                                        Stage(
-                                            d,
-                                            index + 1,
-                                            Modifier.weight(1f, fill = false).aspectRatio(ratio),
-                                        )
-                                    }
-                                }
-                                Notes(Modifier.weight(1f))
-                            }
-                        else
-                            Column {
+                    if (wide)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Column(Modifier.weight(1.3f)) {
                                 Stage(
                                     d,
                                     index,
-                                    Modifier.weight(1f)
+                                    Modifier.weight(2f, fill = false)
                                         .align(Alignment.CenterHorizontally)
                                         .aspectRatio(ratio)
                                         .then(gesture),
@@ -736,9 +706,35 @@ private fun Live(s: Session, d: Deck, only: Boolean) =
                                     paused,
                                     preview = true,
                                 )
-                                Notes(Modifier.weight(1f).padding(12.dp))
+                                if (
+                                    index < d.slides.lastIndex &&
+                                        this@BoxWithConstraints.maxHeight > 340.dp
+                                ) {
+                                    Text("Up next")
+                                    Stage(
+                                        d,
+                                        index + 1,
+                                        Modifier.weight(1f, fill = false).aspectRatio(ratio),
+                                    )
+                                }
                             }
-                    }
+                            Notes(Modifier.weight(1f))
+                        }
+                    else
+                        Column {
+                            Stage(
+                                d,
+                                index,
+                                Modifier.weight(1f)
+                                    .align(Alignment.CenterHorizontally)
+                                    .aspectRatio(ratio)
+                                    .then(gesture),
+                                !external,
+                                paused,
+                                preview = true,
+                            )
+                            Notes(Modifier.weight(1f).padding(12.dp))
+                        }
                 }
                 Navigation(s)
             }

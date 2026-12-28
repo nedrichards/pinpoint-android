@@ -74,7 +74,6 @@ dependencies {
     implementation("androidx.documentfile:documentfile:1.1.0")
     implementation("com.caverock:androidsvg-aar:1.4")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
-    implementation("androidx.media3:media3-ui:1.11.1")
     for (lib in listOf("camera-camera2","camera-lifecycle","camera-view"))
         implementation("androidx.camera:$lib:1.5.1")
     testImplementation("junit:junit:4.13.2")

@@ -1,3 +1,6 @@
+mod motion;
+#[path = "../pinpoint/src/transition_renderer.rs"]
+mod transition_renderer;
 use jni::{
     JNIEnv,
     objects::{JObject, JString},
@@ -12,7 +15,7 @@ fn run(request: &str) -> Result<String, String> {
         let external: Vec<_> = deck
             .slides
             .iter()
-            .map(|s| !transition::is_builtin(&s.transition))
+            .map(|s| !s.transition.is_empty() && !transition::is_builtin(&s.transition))
             .collect();
         return Ok(serde_json::json!({"schema":1,"deck":deck,"external":external}).to_string());
     }
@@ -22,33 +25,7 @@ fn run(request: &str) -> Result<String, String> {
             .map_err(|e| e.to_string());
     }
     if mode == "motion" {
-        let (mut slide, incoming, back, legacy): (presentation::Slide, bool, bool, String) =
-            serde_json::from_str(text).map_err(|e| e.to_string())?;
-        let custom = transition::LegacyTransition::from_json(&legacy).ok();
-        if custom.is_none() && !transition::is_builtin(&slide.transition) {
-            slide.transition = "fade".into();
-        }
-        let ms = if !transition::side_enabled(&slide, incoming) {
-            0
-        } else if slide.transition_duration_ms > 0 {
-            slide.transition_duration_ms
-        } else {
-            match slide.transition.as_str() {
-                "fade" | "spin" | "spin-bg" | "spin-text" => 800,
-                "page-curl" => 2000,
-                _ => custom.as_ref().map_or(1000, |t| t.duration(incoming, back)),
-            }
-        };
-        let frames: Vec<_> = (0..=60)
-            .map(|i| {
-                let p = i as f64 / 60.;
-                match &custom {
-                    Some(t) => t.calculate(incoming, back, p),
-                    None => transition::builtin_state(&slide, incoming, back, p),
-                }
-            })
-            .collect();
-        return Ok(serde_json::json!({"ms":ms,"frames":frames}).to_string());
+        return motion::sample(text);
     }
     let times: Vec<f64> = serde_json::from_str(mode).map_err(|e| e.to_string())?;
     source::apply_durations(text, &times).map_err(|_| "Slide count changed".into())

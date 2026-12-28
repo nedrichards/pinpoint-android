@@ -8,22 +8,74 @@ import org.junit.Test
 class ContractTest {
     private fun read(file: String) = Deck("test", "Test", File(file).readText(), emptyMap())
 
+    private fun slide(settings: String) =
+        Deck("test", "Test", "-- $settings\nA", emptyMap()).slides.single()
+
     @Test
     fun pageCurlUsesTheCorrectSideInBothDirections() {
-        fun slide(name: String, mode: String = "Both") =
-            Slide(JSONObject().put("transition", name).put("transition_mode", mode), false)
-        val single = slide("page-curl")
-        val both = slide("page-curl-both")
+        val single = slide("[transition=page-curl]")
+        val both = slide("[transition=page-curl-both] [transition-easing=ease-in-quad]")
+        val disabled = slide("[transition=page-curl-both] [transition-mode=in]")
         for (back in listOf(false, true)) {
-            for (incoming in listOf(false, true)) {
-                assertTrue(both.turnsPage(incoming, back))
-                assertEquals(incoming == back, single.turnsPage(incoming, back))
-                assertFalse(slide("fade").turnsPage(incoming, back))
-                assertFalse(
-                    slide("page-curl-both", if (incoming) "Out" else "In").turnsPage(incoming, back)
-                )
+            val simple = Transition.sample(single, single, back)
+            assertEquals(!back, simple.previous.curl != null)
+            assertEquals(back, simple.current.curl != null)
+            assertEquals(!back, simple.previousAbove)
+            val paired = Transition.sample(both, both, back)
+            assertEquals(.25f, paired.previous.curl!!.at(.5f), .001f)
+            assertEquals(.75f, paired.current.curl!!.at(.5f), .001f)
+            assertTrue(paired.current.angled)
+            assertNull(Transition.sample(disabled, both, back).previous.curl)
+        }
+    }
+
+    @Test
+    fun oneSidedTransitionsRespectVisibilityAndLegacyModes() {
+        val legacy = File("../native/tests/fixtures/legacy-transition.json").readText()
+        for (name in listOf("fade", "slide-left", "legacy-transition")) {
+            val out = slide("[transition=$name] [transition-mode=out]")
+            val inside = slide("[transition=$name] [transition-mode=in]")
+            for (back in listOf(false, true)) {
+                val leaving = Transition.sample(out, out, back, legacy, legacy)
+                assertTrue(leaving.previousAbove)
+                assertTrue(leaving.current.layers.isEmpty())
+                assertTrue(leaving.previous.layers.isNotEmpty())
+                val entering = Transition.sample(inside, inside, back, legacy, legacy)
+                assertFalse(entering.previousAbove)
+                assertTrue(entering.previous.layers.isEmpty())
+                assertTrue(entering.current.layers.isNotEmpty())
+                assertEquals(0, Transition.sample(inside, out, back, legacy, legacy).ms)
             }
         }
+    }
+
+    @Test
+    fun shadingBackgroundAndTextAreSeparate() {
+        val text = slide("[transition=text-slide-left]")
+        val layers = Transition.sample(text, text, false).current.layers
+        assertEquals(.5f, layers.getValue(Plane.Shading).at(.5f, 7), .001f)
+        assertEquals(1f, layers.getValue(Plane.Text).at(.5f, 7), .001f)
+        assertEquals(.5f, layers.getValue(Plane.Background).at(.5f, 7), .001f)
+        val fade = slide("[transition=fade] [transition-easing=ease-in-quad]")
+        val eased = Transition.sample(fade, fade, false)
+        assertTrue(eased.previous.layers.isEmpty())
+        assertEquals(.25f, eased.current.layers.getValue(Plane.Actor).at(.5f, 7), .001f)
+    }
+
+    @Test
+    fun scalesMatchDesktop() {
+        val image = androidx.compose.ui.unit.IntSize(400, 200)
+        val stage = androidx.compose.ui.unit.IntSize(800, 600)
+        assertEquals(image, backgroundSize("Unscaled", image, stage))
+        assertEquals(stage, backgroundSize("Stretch", image, stage))
+        assertEquals(
+            androidx.compose.ui.unit.IntSize(1200, 600),
+            backgroundSize("Fill", image, stage),
+        )
+        assertEquals(
+            androidx.compose.ui.unit.IntSize(800, 400),
+            backgroundSize("Fit", image, stage),
+        )
     }
 
     @Test
@@ -46,12 +98,9 @@ class ContractTest {
         assertEquals(d.target, result.target, 0.0)
         assertEquals(d.refs, result.refs)
         assertTrue(result.slides.all { it.json.getDouble("duration") == 12.0 })
-        for (s in d.slides) {
-            val motion =
-                JSONObject(
-                    Core.request("motion\n" + JSONArray().put(s.json).put(true).put(false).put(""))
-                )
-            assertEquals(61, motion.getJSONArray("frames").length())
+        for ((a, b) in d.slides.zipWithNext()) {
+            assertTrue(Transition.sample(a, b, false).ms >= 0)
+            assertTrue(Transition.sample(b, a, true).ms >= 0)
         }
     }
 
