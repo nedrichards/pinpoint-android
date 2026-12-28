@@ -90,6 +90,7 @@ val hostBridge = tasks.register<Exec>("hostBridge") {
 }
 tasks.withType<Test>().configureEach {
     dependsOn(hostBridge)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
     systemProperty("java.library.path",rootProject.file("native/target/debug").absolutePath)
 }
 dependencies { testImplementation("org.json:json:20250517") }
