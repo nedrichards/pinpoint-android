@@ -266,7 +266,7 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                                 else Modifier.widthIn(max = 600.dp).fillMaxSize().padding(16.dp)
                             ) {
                                 Text("Pinpoint", style = MaterialTheme.typography.headlineLarge)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button({ files.launch(arrayOf("*/*")) }) { Text("Open file") }
                                     FilledTonalButton({ folders.launch(null) }) {
                                         Text("Open folder")
@@ -327,7 +327,12 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                                             },
                                             trailingContent = {
                                                 Box {
-                                                    TextButton({ menu = true }) { Text("More") }
+                                                    ActionIcon(
+                                                        R.drawable.more_vert,
+                                                        "More options for ${library.title(id)}",
+                                                    ) {
+                                                        menu = true
+                                                    }
                                                     DropdownMenu(menu, { menu = false }) {
                                                         DropdownMenuItem(
                                                             { Text("Remove from recents") },
@@ -358,18 +363,13 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                                         )
                                     }
                                 }
-                                TextButton({ open(INTRO) }) { Text("Open bundled introduction") }
+                                TextButton({ open(INTRO) }) { Text("Open introduction") }
                             }
                         }
                         if (d != null)
                             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(onClick = { back() }) {
-                                        Icon(
-                                            painterResource(R.drawable.arrow_back),
-                                            contentDescription = "Back",
-                                        )
-                                    }
+                                    ActionIcon(R.drawable.arrow_back, "Back") { back() }
                                     Text(
                                         d.name,
                                         style = MaterialTheme.typography.titleLarge,
@@ -453,7 +453,10 @@ private fun Review(s: Session, d: Deck, folder: () -> Unit, choose: () -> Unit) 
                 val repaired = library.replacement(d.id, p) != null
                 HorizontalDivider()
                 Text(p, style = MaterialTheme.typography.titleMedium)
-                Text("Slides " + used.joinToString { (it + 1).toString() })
+                Text(
+                    (if (used.size == 1) "Slide " else "Slides ") +
+                        used.joinToString { (it + 1).toString() }
+                )
                 Text(
                     when {
                         !safePath(p) && p in d.missing -> "Outside the presentation folder"
@@ -540,21 +543,44 @@ private fun Summary(s: Session, d: Deck, save: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ActionIcon(
+    @androidx.annotation.DrawableRes icon: Int,
+    label: String,
+    enabled: Boolean = true,
+    action: () -> Unit,
+) {
+    TooltipBox(
+        positionProvider =
+            TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = rememberTooltipState(),
+    ) {
+        IconButton(onClick = action, enabled = enabled) {
+            Icon(painterResource(icon), contentDescription = label)
+        }
+    }
+}
+
 @Composable
 private fun Navigation(s: Session) =
     with(s) {
-        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            FilledTonalButton({ move(-1) }, enabled = index > 0) { Text("Previous") }
-            FilledTonalButton({ pause() }) { Text(if (paused) "Resume" else "Pause") }
-            Button(
-                { move(1) },
-                enabled = mode == Mode.Rehearse || index < deck!!.slides.lastIndex,
+        val last = index == deck!!.slides.lastIndex
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ActionIcon(R.drawable.previous_slide, "Previous slide", index > 0) { move(-1) }
+            ActionIcon(
+                if (paused) R.drawable.resume else R.drawable.pause,
+                if (paused) "Resume" else "Pause",
             ) {
-                Text(
-                    if (mode == Mode.Rehearse && index == deck!!.slides.lastIndex) "Finish"
-                    else "Next"
-                )
+                pause()
             }
+            if (mode == Mode.Rehearse && last) Button({ exit() }) { Text("Finish") }
+            else ActionIcon(R.drawable.next_slide, "Next slide", !last) { move(1) }
         }
     }
 
@@ -590,31 +616,33 @@ private fun Live(s: Session, d: Deck, only: Boolean) =
                 Stage(
                     d,
                     index,
-                    Modifier.fillMaxSize().then(gesture).semantics(mergeDescendants = true) {
-                        customActions = buildList {
-                            if (index > 0)
-                                add(
-                                    CustomAccessibilityAction("Previous slide") {
-                                        move(-1)
-                                        true
-                                    }
-                                )
-                            if (index < d.slides.lastIndex || mode == Mode.Rehearse)
-                                add(
-                                    CustomAccessibilityAction(
-                                        if (index == d.slides.lastIndex) "Finish rehearsal"
-                                        else "Next slide"
-                                    ) {
-                                        move(1)
-                                        true
-                                    }
-                                )
-                        }
-                        onClick("Toggle controls") {
-                            controls = !controls
-                            true
-                        }
-                    },
+                    Modifier.fillMaxSize()
+                        .then(gesture)
+                        .semantics(mergeDescendants = true) {
+                            customActions = buildList {
+                                if (index > 0)
+                                    add(
+                                        CustomAccessibilityAction("Previous slide") {
+                                            move(-1)
+                                            true
+                                        }
+                                    )
+                                if (index < d.slides.lastIndex || mode == Mode.Rehearse)
+                                    add(
+                                        CustomAccessibilityAction(
+                                            if (index == d.slides.lastIndex) "Finish rehearsal"
+                                            else "Next slide"
+                                        ) {
+                                            move(1)
+                                            true
+                                        }
+                                    )
+                            }
+                            onClick("Toggle controls") {
+                                controls = !controls
+                                true
+                            }
+                        },
                     true,
                     paused,
                 )
@@ -649,7 +677,7 @@ private fun Live(s: Session, d: Deck, only: Boolean) =
                         clock(seconds) + " / " + clock(d.target.toLong()),
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    if (!external) TextButton({ full = true }) { Text("Full screen") }
+                    if (!external) ActionIcon(R.drawable.fullscreen, "Full screen") { full = true }
                 }
                 BoxWithConstraints(Modifier.weight(1f)) {
                     val wide = maxWidth > 600.dp || maxHeight < 320.dp
@@ -741,20 +769,21 @@ private fun DeckPreview(s: Session, d: Deck, cameraNeeded: Boolean, requestCamer
                         Modifier.padding(top = 10.dp),
                         style = MaterialTheme.typography.titleMedium,
                     )
+                    if (d.offline)
+                        Text("Available offline", style = MaterialTheme.typography.bodyMedium)
+                    if (d.missing.isNotEmpty())
+                        Text(
+                            if (d.missing.size == 1) "1 file needs attention"
+                            else "${d.missing.size} files need attention",
+                            color = MaterialTheme.colorScheme.error,
+                        )
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                        TextButton({ mode = Mode.Review }) {
-                            Text(
-                                when (d.missing.size) {
-                                    0 -> "Review media"
-                                    1 -> "1 file needs attention · Review"
-                                    else -> "${d.missing.size} files need attention · Review"
-                                }
-                            )
-                        }
-                        if (d.offline)
-                            TextButton({ open(d.id, offline = false) }) {
-                                Text("Available offline · Open original")
+                        if (d.refs.isNotEmpty())
+                            TextButton({ mode = Mode.Review }) {
+                                Text(if (d.missing.isEmpty()) "Review media" else "Review files")
                             }
+                        if (d.offline)
+                            TextButton({ open(d.id, offline = false) }) { Text("Open original") }
                         else
                             TextButton(
                                 { work({ library.saveOffline(d) }) { open(d.id) } },
@@ -765,8 +794,7 @@ private fun DeckPreview(s: Session, d: Deck, cameraNeeded: Boolean, requestCamer
                                     else "Make available offline"
                                 )
                             }
-                        if (cameraNeeded)
-                            TextButton(requestCamera) { Text("Allow camera for camera slides") }
+                        if (cameraNeeded) TextButton(requestCamera) { Text("Allow camera access") }
                     }
                     if (d.slides.any { it.json.str("command").isNotBlank() })
                         Text(

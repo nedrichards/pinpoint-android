@@ -16,7 +16,7 @@ class FlowTest {
     private fun click(text: String) = ui.onNodeWithText(text).performClick()
 
     private fun preview() {
-        click("Open bundled introduction")
+        click("Open introduction")
         ui.waitUntil(30000) { ui.onAllNodesWithText("Rehearse").fetchSemanticsNodes().isNotEmpty() }
     }
 
@@ -33,7 +33,9 @@ class FlowTest {
         Assert.assertEquals(root.width / root.height, stage.width / stage.height, .03f)
         ui.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
         ui.onNodeWithText("Rehearse").assertDoesNotExist()
-        ui.onNodeWithText("Open bundled introduction").assertIsDisplayed()
+        ui.onNodeWithText("Open introduction").assertIsDisplayed()
+        ui.onNodeWithContentDescription("More options for Introduction").performClick()
+        ui.onNodeWithText("Remove from recents").assertIsDisplayed()
     }
 
     @Test
@@ -57,13 +59,40 @@ class FlowTest {
     fun rehearsal() {
         preview()
         ui.onNodeWithText("Rehearse").assertIsDisplayed().performClick()
-        click("Next")
-        click("Next")
+        ui.onNodeWithContentDescription("Next slide").performClick()
+        ui.onNodeWithContentDescription("Next slide").performClick()
         ui.onNodeWithText("Slide 3 of 33").assertExists()
-        click("Pause")
-        click("Resume")
+        ui.onNodeWithContentDescription("Pause").performClick()
+        ui.onNodeWithContentDescription("Resume").performClick()
+        ui.onNodeWithContentDescription("Full screen").performClick()
+        ui.onNodeWithContentDescription("Welcome to pinpoint", substring = true)
+            .assertDoesNotExist()
+        ui.onNodeWithContentDescription("It has a simple text source", substring = true)
+            .performTouchInput { click() }
+        click("Speaker notes")
         click("End")
         ui.onNodeWithText("Save timed copy").assertExists()
+    }
+
+    @Test
+    fun keyboardNavigationWithHiddenControls() {
+        preview()
+        click("Present")
+        ui.onNodeWithContentDescription("Welcome to pinpoint", substring = true).assertIsDisplayed()
+        val input = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val session = ui.runOnIdle { ViewModelProvider(ui.activity)[Session::class.java] }
+        ui.waitUntil(5000) { ui.activity.hasWindowFocus() }
+        Assert.assertEquals(Mode.Present, session.mode)
+        input.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_PAGE_DOWN)
+        ui.waitUntil(3000) { session.index == 1 }
+        input.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_RIGHT)
+        ui.waitUntil(3000) { session.index == 2 }
+        input.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_DPAD_LEFT)
+        ui.waitUntil(3000) { session.index == 1 }
+        ui.onNodeWithContentDescription("A tool for making", substring = true).assertExists()
+        input.sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_PAGE_UP)
+        ui.waitUntil(3000) { session.index == 0 }
+        ui.onNodeWithContentDescription("Welcome to pinpoint", substring = true).assertExists()
     }
 
     @Test
@@ -73,7 +102,7 @@ class FlowTest {
         val first = ui.onNodeWithContentDescription("Welcome to pinpoint", substring = true)
         first.performTouchInput { click() }
         first.assertExists()
-        click("Next")
+        ui.onNodeWithContentDescription("Next slide").performClick()
         ui.onNodeWithContentDescription("A tool for making", substring = true).performTouchInput {
             swipeLeft()
         }
@@ -93,7 +122,7 @@ class FlowTest {
         first.assertExists()
         first.performTouchInput { click(Offset(width * .85f, centerY)) }
         second.assertExists()
-        ui.onNodeWithText("Next").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Next slide").assertDoesNotExist()
         second.performTouchInput { click(Offset(width * .15f, centerY)) }
         first.assertExists()
         ui.mainClock.autoAdvance = false
@@ -212,10 +241,10 @@ class FlowTest {
     fun pausedRehearsalSurvivesRecreation() {
         preview()
         click("Rehearse")
-        click("Pause")
-        click("Next")
+        ui.onNodeWithContentDescription("Pause").performClick()
+        ui.onNodeWithContentDescription("Next slide").performClick()
         ui.activityRule.scenario.recreate()
-        ui.onNodeWithText("Resume").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Resume").assertIsDisplayed()
         ui.onNodeWithText("Slide 2 of 33").assertExists()
     }
 
