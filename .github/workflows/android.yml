@@ -1,0 +1,30 @@
+name: Android
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'ndk;29.0.14206865' 'platforms;android-37.2'
+      - run: |
+          rustup toolchain install 1.97.0 --profile minimal --target aarch64-linux-android,x86_64-linux-android
+          rustup override set 1.97.0
+          cargo test --locked --manifest-path native/Cargo.toml --workspace --lib --release
+      - run: ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease
+      - name: Allow the runner to use KVM
+        run: sudo setfacl -m u:"$(whoami)":rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          script: ./gradlew connectedDebugAndroidTest

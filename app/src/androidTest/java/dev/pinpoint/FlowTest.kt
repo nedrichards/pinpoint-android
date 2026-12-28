@@ -1,0 +1,187 @@
+package dev.pinpoint
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.lifecycle.ViewModelProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.*
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class FlowTest {
+    @get:Rule val ui = createAndroidComposeRule<MainActivity>()
+
+    private fun click(text: String) = ui.onNodeWithText(text).performClick()
+
+    private fun preview() {
+        click("Open bundled introduction")
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Rehearse").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun previewKeepsBothActionsVisible() {
+        preview()
+        ui.onNodeWithText("Rehearse").assertIsDisplayed()
+        ui.onNodeWithText("Present").assertIsDisplayed()
+        val stage =
+            ui.onNodeWithContentDescription("Welcome to pinpoint", substring = true)
+                .fetchSemanticsNode()
+                .boundsInRoot
+        val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
+        Assert.assertEquals(root.width / root.height, stage.width / stage.height, .03f)
+    }
+
+    @Test
+    fun multilineMarkupAndLiteralSource() {
+        val slides = Library(ui.activity.application).open(INTRO, local = false).slides
+        val styled = slideText(slides[19].text, true) as android.text.Spanned
+        Assert.assertEquals("use pango markup for style", styled.toString())
+        val underline =
+            styled.getSpans(0, styled.length, android.text.style.UnderlineSpan::class.java).single()
+        Assert.assertEquals(
+            "ar",
+            styled
+                .subSequence(styled.getSpanStart(underline), styled.getSpanEnd(underline))
+                .toString(),
+        )
+        Assert.assertEquals(slides[20].text, slideText(slides[20].text, false))
+        Assert.assertEquals("A  B\n& C", slideText("A  B\n&amp; C", true).toString())
+    }
+
+    @Test
+    fun rehearsal() {
+        preview()
+        ui.onNodeWithText("Rehearse").assertIsDisplayed().performClick()
+        click("Next")
+        click("Next")
+        ui.onNodeWithText("Slide 3 of 33").assertExists()
+        click("Pause")
+        click("Resume")
+        click("End")
+        ui.onNodeWithText("Save timed copy").assertExists()
+    }
+
+    @Test
+    fun swipe() {
+        preview()
+        ui.onNodeWithText("Present").assertIsDisplayed().performClick()
+        val first = ui.onNodeWithContentDescription("Welcome to pinpoint", substring = true)
+        first.performTouchInput { click() }
+        first.assertExists()
+        click("Next")
+        ui.onNodeWithContentDescription("A tool for making", substring = true).performTouchInput {
+            swipeLeft()
+        }
+        ui.onNodeWithContentDescription("It has a simple text source", substring = true)
+            .assertExists()
+    }
+
+    @Test
+    fun sideTapsAndRapidAdvance() {
+        preview()
+        ui.onNodeWithText("Present").assertIsDisplayed().performClick()
+        fun slide(text: String) = ui.onNodeWithContentDescription(text, substring = true)
+        val first = slide("Welcome to pinpoint")
+        val second = slide("A tool for making")
+        val third = slide("It has a simple text source")
+        first.performTouchInput { click(Offset(width * .15f, centerY)) }
+        first.assertExists()
+        first.performTouchInput { click(Offset(width * .85f, centerY)) }
+        second.assertExists()
+        ui.onNodeWithText("Next").assertDoesNotExist()
+        second.performTouchInput { click(Offset(width * .15f, centerY)) }
+        first.assertExists()
+        ui.mainClock.autoAdvance = false
+        try {
+            first.performTouchInput { click(Offset(width * .85f, centerY)) }
+            ui.mainClock.advanceTimeBy(180)
+            second.assertExists()
+            second.performTouchInput { click(Offset(width * .85f, centerY)) }
+            ui.mainClock.advanceTimeBy(80)
+            first.assertDoesNotExist()
+            second.assertDoesNotExist()
+            third.assertExists()
+            ui.mainClock.advanceTimeBy(1200)
+            third.assertExists()
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun fadeMovesForwardWithoutFlashingTheDestinationOrDimming() {
+        val session =
+            ui.runOnIdle {
+                ViewModelProvider(ui.activity)[Session::class.java].apply {
+                    deck = Deck("fade", "Fade", "-- [red]\nStart\n-- [blue]\nEnd", emptyMap())
+                    start(Mode.Present)
+                }
+            }
+        ui.waitForIdle()
+        ui.mainClock.autoAdvance = false
+        try {
+            ui.runOnIdle { session.move(1) }
+            val samples =
+                listOf(48L, 192L, 192L, 192L, 320L).map { elapsed ->
+                    ui.mainClock.advanceTimeBy(elapsed)
+                    val image = ui.onRoot().captureToImage()
+                    image.toPixelMap()[image.width / 4, image.height / 4]
+                }
+            Assert.assertTrue(samples.toString(), samples.first().red > .85f)
+            Assert.assertTrue(samples.toString(), samples.last().blue > .95f)
+            Assert.assertTrue(
+                samples.toString(),
+                samples.zipWithNext().all { (a, b) -> a.blue <= b.blue },
+            )
+            Assert.assertTrue(samples.toString(), samples.all { it.red + it.blue >= .95f })
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test
+    fun offline() {
+        val lib = Library(ui.activity.application)
+        val original = lib.open(INTRO, local = false)
+        Assert.assertTrue(original.missing.toString(), original.missing.isEmpty())
+        lib.saveOffline(original)
+        val cached = Library(ui.activity.application).open(INTRO)
+        Assert.assertTrue(cached.offline)
+        Assert.assertEquals(original.files.keys, cached.files.keys)
+        lib.remove(INTRO)
+        Assert.assertEquals(original.source, lib.open(INTRO).source)
+    }
+
+    @Test
+    fun repairIsLocalAndReversible() {
+        val app = ui.activity.application
+        val lib = Library(app)
+        val intro = lib.open(INTRO, local = false)
+        val replacement = intro.files.getValue("bowls.jpg")
+        val source = java.io.File.createTempFile("repair", ".pin", app.cacheDir)
+        val id = android.net.Uri.fromFile(source).toString()
+        try {
+            source.writeText("-- [gone.jpg]\nOne\n-- [gone.jpg]\nTwo\n")
+            val original = source.readText()
+            Assert.assertEquals(setOf("gone.jpg"), lib.open(id).missing)
+            lib.repair(id, "gone.jpg", replacement)
+            val repaired = Library(app).open(id)
+            Assert.assertEquals(listOf(0, 1), repaired.refs["gone.jpg"])
+            Assert.assertEquals(replacement, repaired.files["gone.jpg"])
+            Assert.assertNull(lib.replacement(INTRO, "gone.jpg"))
+            lib.saveOffline(repaired)
+            lib.repair(id, "gone.jpg", null)
+            Assert.assertTrue(lib.open(id).missing.isEmpty())
+            lib.remove(id)
+            Assert.assertEquals(setOf("gone.jpg"), lib.open(id).missing)
+            Assert.assertEquals(original, source.readText())
+        } finally {
+            lib.remove(id)
+            lib.repair(id, "gone.jpg", null)
+            lib.forget(id)
+            source.delete()
+        }
+    }
+}
