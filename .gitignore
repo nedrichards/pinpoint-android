@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+.cargo-home/
+.rustup/
+build/
+target/
+local.properties
+*.iml
+.idea/
+/native/pinpoint-core/pinpoint-c-oracle
