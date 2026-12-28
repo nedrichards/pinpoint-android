@@ -290,4 +290,50 @@ class FlowTest {
             }
         }
     }
+
+    @Test
+    fun fadeReusesTheVisiblePhotoEvenIfTheProviderDisappears() {
+        val photo = java.io.File.createTempFile("shared", ".png", ui.activity.cacheDir)
+        try {
+            val bitmap =
+                android.graphics.Bitmap.createBitmap(
+                    16,
+                    16,
+                    android.graphics.Bitmap.Config.ARGB_8888,
+                )
+            bitmap.eraseColor(android.graphics.Color.GREEN)
+            photo.outputStream().use {
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+            val presentation =
+                Deck(
+                    "shared",
+                    "Shared",
+                    "[photo.png] [fill]\n--\nOne\n--\nTwo",
+                    mapOf("photo.png" to android.net.Uri.fromFile(photo)),
+                )
+            val session =
+                ui.runOnIdle {
+                    ViewModelProvider(ui.activity)[Session::class.java].apply {
+                        deck = presentation
+                        start(Mode.Present)
+                    }
+                }
+            fun green(): Float {
+                val frame = ui.onRoot().captureToImage()
+                return frame.toPixelMap()[frame.width / 4, frame.height / 4].green
+            }
+            ui.waitUntil(10000) { green() > .98f }
+            Assert.assertTrue(photo.delete())
+            ui.mainClock.autoAdvance = false
+            ui.runOnIdle { session.move(1) }
+            for (elapsed in listOf(112L, 320L, 448L)) {
+                ui.mainClock.advanceTimeBy(elapsed)
+                Assert.assertTrue("Shared background dimmed", green() > .98f)
+            }
+        } finally {
+            ui.mainClock.autoAdvance = true
+            photo.delete()
+        }
+    }
 }

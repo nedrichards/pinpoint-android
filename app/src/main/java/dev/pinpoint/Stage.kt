@@ -37,6 +37,7 @@ import androidx.media3.ui.PlayerView
 import com.caverock.androidsvg.SVG
 import kotlin.math.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import org.json.*
 
 private fun color(name: String, fallback: Int = Color.BLACK) = slideColor(name) ?: fallback
@@ -185,41 +186,37 @@ private fun CameraFeed(s: Slide) {
 }
 
 @Composable
-private fun slideBitmap(s: Slide, uri: Uri?): Bitmap? {
-    if (uri == null || s.type !in listOf("Svg", "Image")) return null
+private fun slideBitmap(type: String, uri: Uri): State<Result<Bitmap>?> {
     val ctx = LocalContext.current
-    val bitmap by
-        produceState<Bitmap?>(null, uri, s.type) {
-            value =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                            if (s.type == "Svg") {
-                                val svg =
-                                    ctx.contentResolver.openInputStream(uri)!!.use {
-                                        SVG.getFromInputStream(it)
-                                    }
-                                val ratio = svg.documentAspectRatio.takeIf { it > 0 } ?: 1f
-                                val w = min(2048f, 2048f * ratio).toInt().coerceAtLeast(1)
-                                val h = (w / ratio).toInt().coerceIn(1, 2048)
-                                Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-                                    svg.renderToCanvas(Canvas(it))
-                                }
-                            } else
-                                ImageDecoder.decodeBitmap(
-                                    ImageDecoder.createSource(ctx.contentResolver, uri)
-                                ) { decoder, info, _ ->
-                                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                                    decoder.setTargetSampleSize(
-                                        ceil(max(info.size.width, info.size.height) / 2560.0)
-                                            .toInt()
-                                            .coerceAtLeast(1)
-                                    )
-                                }
+    return produceState<Result<Bitmap>?>(null, uri, type) {
+        value =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (type == "Svg") {
+                        val svg =
+                            ctx.contentResolver.openInputStream(uri)!!.use {
+                                SVG.getFromInputStream(it)
+                            }
+                        val ratio = svg.documentAspectRatio.takeIf { it > 0 } ?: 1f
+                        val w = min(2048f, 2048f * ratio).toInt().coerceAtLeast(1)
+                        val h = (w / ratio).toInt().coerceIn(1, 2048)
+                        Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
+                            svg.renderToCanvas(Canvas(it))
                         }
-                        .getOrNull()
+                    } else
+                        ImageDecoder.decodeBitmap(
+                            ImageDecoder.createSource(ctx.contentResolver, uri)
+                        ) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            decoder.setTargetSampleSize(
+                                ceil(max(info.size.width, info.size.height) / 2560.0)
+                                    .toInt()
+                                    .coerceAtLeast(1)
+                            )
+                        }
                 }
-        }
-    return bitmap
+            }
+    }
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -343,9 +340,30 @@ fun Stage(
         remember(d, index, live) {
             old != index && d.slides[old].plainFade() && d.slides[index].plainFade()
         }
+    // Keep the decoded image attached to the asset across slide changes. Two
+    // pages sharing a background must never fade through a placeholder.
+    fun imageKey(i: Int): Pair<Uri, String>? {
+        val slide = d.slides[i]
+        if (slide.type != "Image" && slide.type != "Svg") return null
+        return (override ?: d.files[slide.asset])?.let { it to slide.type }
+    }
+    val current = imageKey(index)
+    val transitioning by remember(progress) { derivedStateOf { progress.value < 1f } }
+    val previous = if (transitioning) imageKey(old) else null
+    val images = mutableMapOf<Pair<Uri, String>, State<Result<Bitmap>?>>()
+    for (asset in listOfNotNull(current, previous).distinct()) {
+        images[asset] = key(d, asset) { slideBitmap(asset.second, asset.first) }
+    }
+    val incomingImage = images[current]
     LaunchedEffect(d, index, live) {
         running = old != index
         if (fade) {
+            // A failed decode is ready too: show the stage colour. Bound the
+            // wait so a stalled provider cannot hold up a live presentation.
+            if (incomingImage != null && incomingImage.value == null)
+                withTimeoutOrNull(500L) {
+                    snapshotFlow { incomingImage.value }.first { it != null }
+                }
             // Keep the bottom slide opaque. Fading both layers reveals the
             // black stage halfway through, even for two identical backgrounds.
             val duration = maxOf(d.slides[old].fadeDuration(), d.slides[index].fadeDuration())
@@ -415,7 +433,7 @@ fun Stage(
         for (i in layers) key(i) {
             val s = d.slides[i]
             val uri = override ?: d.files[s.asset]
-            val bitmap = slideBitmap(s, uri)
+            val bitmap = images[if (i == index) current else previous]?.value?.getOrNull()
             val caption = remember(s) { Caption(s) }
             val state =
                 if (step < 60 && !s.json.str("transition").startsWith("page-curl"))
