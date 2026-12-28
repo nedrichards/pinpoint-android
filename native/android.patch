@@ -1,0 +1,107 @@
+--- a/pinpoint-core/src/presentation.rs
++++ b/pinpoint-core/src/presentation.rs
+@@ -16,7 +16,7 @@
+ const MAX_CAMERA_DIMENSION: i32 = 16_384;
+ const MAX_CAMERA_FRAMERATE: i32 = 240;
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub enum Gravity {
+     Center,
+     Top,
+@@ -29,14 +29,14 @@
+     BottomRight,
+ }
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub enum TextAlign {
+     Left,
+     Center,
+     Right,
+ }
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub enum BackgroundType {
+     None,
+     Color,
+@@ -46,7 +46,7 @@
+     Svg,
+ }
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub enum BackgroundScale {
+     Unscaled,
+     Fit,
+@@ -54,7 +54,7 @@
+     Stretch,
+ }
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub enum TransitionDirection {
+     Left,
+     Right,
+@@ -62,7 +62,7 @@
+     Down,
+ }
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub enum TransitionLayer {
+     Default,
+     All,
+@@ -70,20 +70,20 @@
+     Text,
+ }
+ 
+-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub enum TransitionMode {
+     Both,
+     In,
+     Out,
+ }
+ 
+-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+ pub struct Resolution {
+     pub width: i32,
+     pub height: i32,
+ }
+ 
+-#[derive(Clone, Debug, PartialEq, Serialize)]
++#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
+ pub struct Slide {
+     pub stage_color: String,
+     pub background: Option<String>,
+@@ -150,7 +150,7 @@
+     }
+ }
+ 
+-#[derive(Clone, Debug, PartialEq, Serialize)]
++#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
+ pub struct Presentation {
+     pub defaults: Slide,
+     pub slides: Vec<Slide>,
+@@ -440,6 +440,7 @@
+ }
+ 
+ fn sniff_video(base: Option<&Path>, background: &str) -> bool {
++    if base.is_none() { return false; }
+     let Some(path) = asset::resolve_local(base, background, asset::Access::Confined) else {
+         return false;
+     };
+--- a/pinpoint-core/c-oracle.c
++++ b/pinpoint-core/c-oracle.c
+@@ -209,7 +209,7 @@
+       json_builder_add_int_value (builder, diagnostic->start);
+       json_builder_set_member_name (builder, "end");
+       json_builder_add_int_value (builder, diagnostic->end);
+-      add_string (builder, "severity", diagnostic->severity == PP_SOURCE_DIAGNOSTIC_ERROR ? "Error" : "Warning");
++      add_string (builder, "severity", diagnostic->severity == PP_SOURCE_DIAGNOSTIC_ERROR ? "error" : "warning");
+       add_string (builder, "message", diagnostic->message);
+       json_builder_end_object (builder);
+     }

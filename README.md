@@ -8,7 +8,7 @@ Rehearsal measures time per slide. Save a timed copy beside the original to keep
 
 ## Build on Linux x86_64
 
-Use JDK 17, Android SDK 37.2 and NDK 29.0.14206865. Set ANDROID_HOME and JAVA_HOME. Install Rust 1.97 or newer with the aarch64-linux-android and x86_64-linux-android standard libraries. Gradle calls build-native.sh for both architectures.
+Use JDK 25, Android SDK 37.2 and NDK 29.0.14206865. Set ANDROID_HOME and JAVA_HOME. Install Rust 1.97 or newer with the aarch64-linux-android and x86_64-linux-android standard libraries. Gradle calls build-native.sh for both architectures.
 
 ```sh
 cargo test --locked --manifest-path native/Cargo.toml --workspace --lib --release
@@ -16,7 +16,7 @@ cargo test --locked --manifest-path native/Cargo.toml --workspace --lib --releas
 ./gradlew connectedDebugAndroidTest
 ```
 
-The last command needs a dedicated test emulator. Test installation can remove existing app data. Release APKs are unsigned. No desktop checkout is needed.
+The last command needs a dedicated test emulator. Test installation can remove existing app data. Release APKs are unsigned by default. No desktop checkout is needed.
 
 ## Compatibility
 
@@ -44,3 +44,13 @@ native/target/debug/pinpoint-compare-oracles native/pinpoint-core/pinpoint-c-ora
 The C adapter emits lowercase diagnostic severities to match the Rust JSON representation. This comparison checks model data, source analysis and legacy transition samples. It does not test Android font metrics or hardware codecs.
 
 The launcher vector adapts the fun-pinpoint desktop icon. The test clips are documented in [media fixture provenance](native/tests/fixtures/media-formats/README.md).
+
+## Updating the core
+
+Run `./vendor-core.sh check` offline or `./vendor-core.sh compare` with a sibling pinpoint-ng checkout. To refresh from a clean Android worktree, run `./vendor-core.sh update REV` and review the diff, workspace dependencies, lockfile and test results. Set PINPOINT_NG to an absolute path for another checkout. The import uses the recorded Git revision and applies [the Android changes](native/android.patch) before replacing the snapshot.
+
+## Local signing
+
+Both builds use com.nedrichards.pinpoint. In ignored local.properties set `androidDebugSigning.storeFile` to an existing debug keystore. The standard Android debug credentials apply unless overridden with the same prefix and storePassword, keyAlias or keyPassword. Set `pinpoint.debugSignRelease=true` for personal release builds signed with that key.
+
+Production signing takes priority. Supply storeFile, storePassword, keyAlias and keyPassword in ignored keystore.properties, or use pinpoint-prefixed Gradle or local properties. Environment fallbacks are PINPOINT_KEYSTORE_FILE, PINPOINT_KEYSTORE_PASSWORD, PINPOINT_KEY_ALIAS and PINPOINT_KEY_PASSWORD. Partial configuration fails the build.

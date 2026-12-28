@@ -8,3 +8,7 @@ local.properties
 *.iml
 .idea/
 /native/pinpoint-core/pinpoint-c-oracle
+keystore.properties
+*.jks
+*.keystore
+*.p12
