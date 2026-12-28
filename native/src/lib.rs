@@ -85,11 +85,37 @@ pub extern "system" fn Java_dev_pinpoint_Core_mesh(
     height: f32,
     progress: f64,
     angle: f64,
+    order: jni::objects::JShortArray,
 ) -> jni::sys::jfloatArray {
     if width <= 0. || height <= 0. || !(0.0..=1.0).contains(&progress) {
         return std::ptr::null_mut();
     }
-    let (vertices, _) = pinpoint_core::page_curl::build_mesh(width, height, progress, angle);
+    let (vertices, indices) = pinpoint_core::page_curl::build_mesh(width, height, progress, angle);
+    // Average triangle depth can interleave concentric turns at the silhouette.
+    // Keep the core's depth order within each layer, painting the outward-facing
+    // surface of the first turn last. Its tangent reverses between 2r and 4r.
+    let radians = angle.to_radians() as f32;
+    let (sin, cos) = radians.sin_cos();
+    let radius = width.min(height) * (50.0 / 360.0);
+    let origin = (1.0 - progress) as f32 * (width * cos + height * sin);
+    let mut order_data = Vec::with_capacity(indices.len());
+    let mut outer = Vec::new();
+    for triangle in indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|i| vertices[triangle[i] as usize]);
+        let distance =
+            ((a.u + b.u + c.u) * width * cos + (a.v + b.v + c.v) * height * sin) / 3.0 - origin;
+        let reversed = (b.x - a.x) * (c.y - a.y) > (b.y - a.y) * (c.x - a.x);
+        let target = if reversed && distance < 5.0 * radius {
+            &mut outer
+        } else {
+            &mut order_data
+        };
+        target.extend(triangle.iter().map(|i| *i as i16));
+    }
+    order_data.extend(outer);
+    if env.set_short_array_region(&order, 0, &order_data).is_err() {
+        return std::ptr::null_mut();
+    }
     let coords: Vec<f32> = vertices
         .iter()
         .flat_map(|v| [(1. + v.x) * width / 2., (1. - v.y) * height / 2., v.shade])

@@ -16,7 +16,7 @@ object Core {
 
     external fun request(input: String): String
 
-    external fun mesh(w: Float, h: Float, p: Double, angle: Double): FloatArray
+    external fun mesh(w: Float, h: Float, p: Double, angle: Double, order: ShortArray): FloatArray
 
     fun parse(text: String) =
         JSONObject(request("parse\n$text")).also { require(it.getInt("schema") == 1) }

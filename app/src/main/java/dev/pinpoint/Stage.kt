@@ -471,10 +471,56 @@ fun Stage(
     }
 }
 
-private class CurlPage {
+internal class CurlPage {
     var texture: Bitmap? = null
     val points = FloatArray(33 * 33 * 2)
     val colors = IntArray(33 * 33)
+    val order = ShortArray(32 * 32 * 6)
+    val uv = FloatArray(points.size)
+    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    fun bind(bitmap: Bitmap) {
+        texture = bitmap
+        paint.shader = BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
+        for (i in colors.indices) {
+            uv[2 * i] = (i % 33) * bitmap.width / 32f
+            uv[2 * i + 1] = (i / 33) * bitmap.height / 32f
+        }
+    }
+
+    fun draw(canvas: Canvas, period: Double, both: Boolean) {
+        val bitmap = checkNotNull(texture)
+        val mesh =
+            Core.mesh(
+                bitmap.width.toFloat(),
+                bitmap.height.toFloat(),
+                period.coerceIn(0.0, 1.0),
+                if (both) 15.0 else 0.0,
+                order,
+            )
+        for (i in colors.indices) {
+            points[2 * i] = mesh[3 * i]
+            points[2 * i + 1] = mesh[3 * i + 1]
+            val c = (mesh[3 * i + 2] * 255).toInt().coerceIn(0, 255)
+            colors[i] = Color.rgb(c, c, c)
+        }
+        // A curled sheet overlaps itself. Preserve the core's back-to-front
+        // triangle order so the hidden winding cannot cover the visible fold.
+        canvas.drawVertices(
+            Canvas.VertexMode.TRIANGLES,
+            points.size,
+            points,
+            0,
+            uv,
+            0,
+            colors,
+            0,
+            order,
+            0,
+            order.size,
+            paint,
+        )
+    }
 }
 
 @Composable
@@ -493,26 +539,17 @@ private fun Modifier.curl(
         val original = drawContext.canvas
         // Capture once. Keeping the pixels immutable lets HWUI reuse the GPU
         // texture across frames rather than uploading the whole page each time.
-        val bitmap =
-            cache.texture?.takeIf { it.width == width && it.height == height }
-                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                    drawContext.canvas = androidx.compose.ui.graphics.Canvas(it.asImageBitmap())
-                    try {
-                        drawContent()
-                    } finally {
-                        drawContext.canvas = original
-                    }
-                    cache.texture = it
+        cache.texture?.takeIf { it.width == width && it.height == height }
+            ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
+                drawContext.canvas = androidx.compose.ui.graphics.Canvas(it.asImageBitmap())
+                try {
+                    drawContent()
+                } finally {
+                    drawContext.canvas = original
                 }
-        val mesh =
-            Core.mesh(size.width, size.height, period().coerceIn(0.0, 1.0), if (both) 15.0 else 0.0)
-        for (i in cache.colors.indices) {
-            cache.points[2 * i] = mesh[3 * i]
-            cache.points[2 * i + 1] = mesh[3 * i + 1]
-            val c = (mesh[3 * i + 2] * 255).toInt().coerceIn(0, 255)
-            cache.colors[i] = Color.rgb(c, c, c)
-        }
-        original.nativeCanvas.drawBitmapMesh(bitmap, 32, 32, cache.points, 0, cache.colors, 0, null)
+                cache.bind(it)
+            }
+        cache.draw(original.nativeCanvas, period(), both)
     }
 }
 

@@ -215,4 +215,47 @@ class FlowTest {
         ui.onNodeWithText("Resume").assertIsDisplayed()
         ui.onNodeWithText("Slide 2 of 33").assertExists()
     }
+
+    @Test
+    fun outerFoldHidesTheInnerWinding() {
+        fun bitmap() =
+            android.graphics.Bitmap.createBitmap(640, 360, android.graphics.Bitmap.Config.ARGB_8888)
+        val sheet = bitmap()
+        sheet.eraseColor(android.graphics.Color.BLUE)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.RED }
+        android.graphics.Canvas(sheet).drawRect(300f, 0f, 380f, 360f, paint)
+        val frame = bitmap()
+        val page = CurlPage()
+        page.bind(sheet)
+        page.draw(android.graphics.Canvas(frame), .7, false)
+        // At 70% the red strip near source x=330 covers blue from x=520.
+        for (x in 245..255) {
+            val pixel = frame.getPixel(x, 180)
+            Assert.assertTrue("Fold at $x", android.graphics.Color.red(pixel) > 200)
+            Assert.assertEquals(0, android.graphics.Color.blue(pixel))
+            Assert.assertEquals(255, android.graphics.Color.alpha(pixel))
+        }
+    }
+
+    @Test
+    fun angledCurlKeepsTheTrailingEdgeInsideTheRoll() {
+        val sheet =
+            android.graphics.Bitmap.createBitmap(640, 400, android.graphics.Bitmap.Config.ARGB_8888)
+        sheet.eraseColor(android.graphics.Color.RED)
+        val paint = android.graphics.Paint().apply { color = android.graphics.Color.BLUE }
+        android.graphics.Canvas(sheet).drawRect(590f, 0f, 640f, 400f, paint)
+        val frame =
+            android.graphics.Bitmap.createBitmap(640, 400, android.graphics.Bitmap.Config.ARGB_8888)
+        val page = CurlPage()
+        page.bind(sheet)
+        page.draw(android.graphics.Canvas(frame), .6, true)
+        for (y in 100..300) {
+            val middle = (312 - (y - 160) * .268).toInt()
+            for (x in middle - 12..middle + 12) {
+                val pixel = frame.getPixel(x, y)
+                Assert.assertTrue("Hidden edge at $x,$y", android.graphics.Color.red(pixel) > 160)
+                Assert.assertEquals(0, android.graphics.Color.blue(pixel))
+            }
+        }
+    }
 }
