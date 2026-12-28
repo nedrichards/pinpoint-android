@@ -172,6 +172,15 @@ class FlowTest {
             Assert.assertEquals(replacement, repaired.files["gone.jpg"])
             Assert.assertNull(lib.replacement(INTRO, "gone.jpg"))
             lib.saveOffline(repaired)
+            val previous = lib.snapshot(id)
+            val corrupt =
+                repaired.resolved(
+                    mapOf("gone.jpg" to android.net.Uri.fromFile(source)),
+                    false,
+                    emptyMap(),
+                )
+            Assert.assertTrue(runCatching { lib.saveOffline(corrupt) }.isFailure)
+            Assert.assertEquals(previous, lib.snapshot(id))
             lib.repair(id, "gone.jpg", null)
             Assert.assertTrue(lib.open(id).missing.isEmpty())
             lib.remove(id)
@@ -183,5 +192,27 @@ class FlowTest {
             lib.forget(id)
             source.delete()
         }
+    }
+
+    @Test
+    fun treeAliasCannotOverwriteSource() {
+        val source = android.net.Uri.parse("content://docs/tree/home/document/home%2Ftalk.pin")
+        Assert.assertTrue(
+            source.sameDocument(android.net.Uri.parse("content://docs/document/home%2Ftalk.pin"))
+        )
+        Assert.assertFalse(
+            source.sameDocument(android.net.Uri.parse("content://docs/document/home%2Fcopy.pin"))
+        )
+    }
+
+    @Test
+    fun pausedRehearsalSurvivesRecreation() {
+        preview()
+        click("Rehearse")
+        click("Pause")
+        click("Next")
+        ui.activityRule.scenario.recreate()
+        ui.onNodeWithText("Resume").assertIsDisplayed()
+        ui.onNodeWithText("Slide 2 of 33").assertExists()
     }
 }

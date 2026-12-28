@@ -84,4 +84,67 @@ class ContractTest {
         assertArrayEquals(doubleArrayOf(12.0, 4.0), t.seconds(), 0.0)
         assertEquals(16000L, t.elapsed())
     }
+
+    @Test
+    fun timingKeepsMetadataAndUnicode() {
+        val source =
+            "[duration=8]\n-- [top] [duration=3] [photo.jpg]\n東京 🎤\n#résumé\n-- [transition=spin]\nUnvisited\n"
+        val d = Deck("test", "Unicode", source, emptyMap())
+        val output = d.timed(doubleArrayOf(1.276, 0.0))
+        assertTrue(output.contains("東京 🎤\n#résumé"))
+        assertTrue(output.contains("[duration=1.276]"))
+        assertTrue(output.contains("[duration=0]"))
+        for (bad in listOf(-1.0, Double.NaN, Double.POSITIVE_INFINITY)) assertThrows(
+            IllegalArgumentException::class.java
+        ) {
+            d.timed(doubleArrayOf(bad, 0.0))
+        }
+        assertThrows(IllegalArgumentException::class.java) { d.timed(doubleArrayOf(3.0)) }
+    }
+
+    @Test
+    fun legacyValidationUsesDesktopGrammar() {
+        val valid = File("../native/tests/fixtures/legacy-transition.json").readText()
+        Core.request("legacy\n$valid")
+        for (bad in listOf("[]", "[{}]", "{", "null")) assertThrows(
+            IllegalArgumentException::class.java
+        ) {
+            Core.request("legacy\n$bad")
+        }
+    }
+
+    @Test
+    fun positionedImagesUseDesktopMargins() {
+        val stage = androidx.compose.ui.unit.IntSize(1000, 600)
+        val image = androidx.compose.ui.unit.IntSize(1200, 400)
+        assertEquals(
+            androidx.compose.ui.unit.IntOffset(-250, 170),
+            androidImageOffset("BottomRight", image, stage),
+        )
+        assertEquals(
+            androidx.compose.ui.unit.IntOffset(50, 30),
+            androidImageOffset("TopLeft", image, stage),
+        )
+        assertEquals(
+            androidx.compose.ui.unit.IntOffset(-100, 100),
+            androidImageOffset("Center", image, stage),
+        )
+    }
+
+    @Test
+    fun inputMustBeBoundedUtf8() {
+        assertThrows(IllegalArgumentException::class.java) { "xyz".byteInputStream().bounded(2) }
+        assertThrows(java.nio.charset.CharacterCodingException::class.java) {
+            byteArrayOf(-1).inputStream().bounded(1)
+        }
+    }
+
+    @Test
+    fun cssColors() {
+        assertEquals(0x44112233, slideColor("#1234"))
+        assertEquals(0x44112233, slideColor("#11223344"))
+        assertEquals(0xff3584e4.toInt(), slideColor("rgb(53,132,228)"))
+        assertEquals(0x80ff0000.toInt(), slideColor("rgba(100%,0%,0%,.5)"))
+        assertNull(slideColor("rgb(NaN,0,0)"))
+    }
 }
