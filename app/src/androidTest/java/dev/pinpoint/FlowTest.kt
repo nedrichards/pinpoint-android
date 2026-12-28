@@ -31,6 +31,9 @@ class FlowTest {
                 .boundsInRoot
         val root = ui.onRoot().fetchSemanticsNode().boundsInRoot
         Assert.assertEquals(root.width / root.height, stage.width / stage.height, .03f)
+        ui.onNodeWithContentDescription("Back").assertIsDisplayed().performClick()
+        ui.onNodeWithText("Rehearse").assertDoesNotExist()
+        ui.onNodeWithText("Open bundled introduction").assertIsDisplayed()
     }
 
     @Test

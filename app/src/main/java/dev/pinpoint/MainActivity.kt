@@ -21,6 +21,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
@@ -363,7 +364,12 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                         if (d != null)
                             Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    TextButton({ back() }) { Text("Back") }
+                                    IconButton(onClick = { back() }) {
+                                        Icon(
+                                            painterResource(R.drawable.arrow_back),
+                                            contentDescription = "Back",
+                                        )
+                                    }
                                     Text(
                                         d.name,
                                         style = MaterialTheme.typography.titleLarge,
