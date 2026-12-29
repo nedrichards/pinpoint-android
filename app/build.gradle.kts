@@ -26,6 +26,7 @@ if (explicitSigning) require(production.values.all { !it.isNullOrBlank() }) {
     "Incomplete Pinpoint production signing configuration"
 }
 android {
+    sourceSets["androidTest"].assets.srcDir(rootProject.file("native/tests/fixtures/media-formats"))
     val debugKey = signingConfigs.getByName("debug").apply {
         setting("androidDebugSigning.storeFile")?.let {
             storeFile = keyFile(it)

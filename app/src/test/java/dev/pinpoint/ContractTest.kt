@@ -6,6 +6,60 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ContractTest {
+    @Test
+    fun conformance() {
+        val deck = read("../native/tests/fixtures/conformance.pin")
+        assertEquals(150.0, deck.target, 0.0)
+        val (a, b) = deck.slides
+        assertEquals("#112233", a.json.str("stage_color"))
+        assertEquals(0.0, a.json.getDouble("duration"), 0.0)
+        assertEquals(1.25, b.json.getDouble("duration"), 0.0)
+        val stage = androidx.compose.ui.unit.IntSize(1600, 900)
+        val image =
+            backgroundSize(
+                b.json.str("background_scale"),
+                androidx.compose.ui.unit.IntSize(800, 600),
+                stage,
+            )
+        assertEquals(androidx.compose.ui.unit.IntSize(1200, 900), image)
+        assertEquals(200, androidImageOffset(b.json.str("background_position"), image, stage).x)
+        val legacy = File("../native/tests/fixtures/legacy-transition.json").readText()
+        val motion = Transition.sample(b, a, false, legacy)
+        for (width in listOf(400f, 1600f)) {
+            assertEquals(
+                -256f,
+                motion.previous.layers.getValue(Plane.Actor).offset(.5f, 0, width),
+                .001f,
+            )
+            assertEquals(
+                -width / 2,
+                motion.current.layers.getValue(Plane.Actor).offset(.5f, 0, width),
+                .001f,
+            )
+        }
+    }
+
+    @Test
+    fun fontsAndMedia() {
+        assertEquals(SlideFont("Sans", 600, true, 16f), slideFont("Sans Semi-Bold Oblique 12"))
+        assertEquals(SlideFont("Font 2", 300, false, 12f), slideFont("Font 2 Light 12px"))
+        val dir = File("../native/tests/fixtures/media-formats")
+        for ((file, kind) in
+            mapOf(
+                "pinpoint-animated.gif" to "Gif",
+                "pinpoint-vp8-vorbis.webm" to "Video",
+                "pinpoint-h264-high.mp4" to "Video",
+                "pinpoint-theora-vorbis.ogv" to "Video",
+            )) {
+            assertEquals(
+                kind,
+                mediaKind(File(dir, file).inputStream().use { it.readNBytes(64) }, "Image"),
+            )
+        }
+        assertEquals("Svg", mediaKind("<?xml version='1.0'?> <svg/>".toByteArray(), "Image"))
+        assertEquals("Image", mediaKind("<svgx/>".toByteArray(), "Image"))
+    }
+
     private fun read(file: String) = Deck("test", "Test", File(file).readText(), emptyMap())
 
     private fun slide(settings: String) =

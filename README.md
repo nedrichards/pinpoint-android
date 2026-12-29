@@ -20,19 +20,25 @@ The last command needs a dedicated test emulator. Test installation can remove e
 
 ## Compatibility
 
-The native directory contains a source snapshot from [pinpoint-ng](https://github.com/nedrichards/pinpoint-ng/tree/99fd914d4055a2c4a5ab1e2c334d23127fae276d), including the test fixtures and the [desktop transition planner](native/pinpoint/src/transition_renderer.rs). Android disables file probing during pathless parsing and enables slide deserialization for the transition bridge. Keep these changes when updating the snapshot. The Kotlin side owns content URIs and rendering. Embedded shell commands never execute.
+The native directory contains a source snapshot from [pinpoint-ng](https://github.com/nedrichards/pinpoint-ng/tree/42579595da629ff3bfb970be2096bbf8744a92d2), including the test fixtures and the [desktop transition planner](native/pinpoint/src/transition_renderer.rs). Android disables file probing during pathless parsing and enables slide deserialization for the transition bridge. Keep these changes when updating the snapshot. The Kotlin side owns content URIs and rendering. Embedded shell commands never execute.
 
-The [desktop format](https://github.com/nedrichards/fun-pinpoint/blob/d03d45269a43715d30db187771848f795768f898/docs/presentation-format.md) is the compatibility reference. The introduction comes from that revision. See [media credits](app/src/main/assets/introduction/ORIGIN.md) and [LGPL terms](COPYING).
+The [desktop format](https://github.com/nedrichards/fun-pinpoint/blob/ef64409d225c89324f066e5ee8cb32054d4feb56/docs/presentation-format.md) is the compatibility reference. The introduction retains its [original revision](https://github.com/nedrichards/fun-pinpoint/tree/d03d45269a43715d30db187771848f795768f898). See [media credits](app/src/main/assets/introduction/ORIGIN.md) and [LGPL terms](COPYING).
 
 Before release, check the introduction and pixel-reference.pin on a Pixel 9 and Chromebook. Compare text bounds, media, transitions and notes against both desktops. Test provider grant loss, offline reopening, camera denial, video errors, clicker input, rotation, resizing and TalkBack. Disconnect a second display while notes are visible. Test system casting separately. Verify timed copies in both desktop applications.
 
 ### Rendering and transitions
 
-The desktop planner selects the layer order, easing and enabled sides for each pair of slides. Android interpolates its samples at display refresh time. A whole-slide dissolve keeps the lower page opaque so shared photographs stay at full brightness. A plain linear dissolve only needs one animated opacity.
+The talk target is the default duration in minutes. Slide durations are seconds, including zero. Saving a timed copy preserves the talk target.
+
+Android uses native fonts and shaping. A trailing font size uses points at 96 dpi, and `px` sizes use stage pixels. Common Pango styles, numeric weights, span sizes, rise, foreground alpha and letter spacing are supported. Missing fonts fall back to device families. Unsupported span attributes may be ignored. Broken XML is shown literally.
+
+After you grant access, Pinpoint checks file headers, including replacements and offline copies. Videos loop with Media3. GIFs use Android’s animated drawable decoder and share the same placement, pause controls and still previews. Codec support depends on the device. If a background is unavailable, the stage colour and caption remain visible.
+
+Built-in effects travel by the stage width or height. Legacy JSON offsets stay in absolute stage pixels, including when mixed with a built-in effect. The desktop planner selects the layer order, easing and enabled sides for each pair of slides. Android interpolates its samples at display refresh time. A whole-slide dissolve keeps the lower page opaque so shared photographs stay at full brightness. A plain linear dissolve only needs one animated opacity.
 
 The stage colour sits beneath the background, shading and text. Preview and presentation use the same image placement rules. A video poster covers player startup. When leaving a live camera or video slide, the app tries to capture the visible frame before releasing the view. A failed capture falls back to the video poster or stage colour.
 
-Each transition waits up to 500 ms for the new image and any external transition files. It then fixes the two page images for the duration of the effect. A late image fades in after the effect. Missing custom transitions use the desktop fade fallback. Advancing again during preparation or animation goes straight to the requested slide.
+Pinpoint keeps up to four million characters of validated custom transitions per open deck. Each transition waits up to 500 ms for the new image and any uncached external transition files. It then fixes the two page images for the duration of the effect. A late image fades in after the effect. Missing custom transitions use the desktop fade fallback. Advancing again during preparation or animation goes straight to the requested slide.
 
 ### Desktop comparisons
 

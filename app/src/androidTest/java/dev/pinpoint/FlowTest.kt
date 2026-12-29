@@ -59,6 +59,43 @@ class FlowTest {
     }
 
     @Test
+    fun animationAndFontMetrics() {
+        val context = ui.activity.application
+        val file = java.io.File.createTempFile("background", ".bin", context.cacheDir)
+        try {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+                .context
+                .assets
+                .open("pinpoint-animated.gif")
+                .use { input -> file.outputStream().use { input.copyTo(it) } }
+            val uri = android.net.Uri.fromFile(file)
+            val slide = Deck("test", "test", "-- [unknown.bin]\nTitle", emptyMap()).slides.single()
+            var kind = ""
+            Assert.assertNull(Library(context).checkAsset(uri, slide, "unknown.bin", { kind = it }))
+            Assert.assertEquals("Gif", kind)
+            val poster = decodeBackground(context, kind, uri, 640)
+            val animation = requireNotNull(animatedGif(context, uri))
+            Assert.assertEquals(poster.intrinsic.width, animation.intrinsicWidth)
+            ui.runOnIdle {
+                animation.start()
+                Assert.assertTrue(animation.isRunning)
+                animation.stop()
+                Assert.assertFalse(animation.isRunning)
+            }
+        } finally {
+            file.delete()
+        }
+        val source = "<span size='12288' weight='600' rise='3072'>text</span>"
+        val body = slideText(source, true) as android.text.Spanned
+        val paint = android.text.TextPaint()
+        body.getSpans(0, 4, FontSpan::class.java).forEach { it.updateMeasureState(paint) }
+        Assert.assertEquals(16f, paint.textSize, .001f)
+        Assert.assertEquals(600, paint.typeface.weight)
+        Assert.assertEquals(-4, paint.baselineShift)
+        Assert.assertEquals("<b>oops", slideText("<b>oops", true))
+    }
+
+    @Test
     fun rehearsal() {
         preview()
         ui.onNodeWithText("Rehearse").assertIsDisplayed().performClick()
