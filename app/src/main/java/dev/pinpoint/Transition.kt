@@ -14,7 +14,9 @@ internal enum class Plane {
 
 // Parse once off the drawing thread. Interpolate the desktop samples at the
 // display's refresh rate, including on long transitions and high-refresh screens.
-internal class Track(private val values: FloatArray) {
+internal class Track(private val values: FloatArray, private val relative: Boolean = false) {
+    fun offset(t: Float, axis: Int, extent: Float) = at(t, axis) * if (relative) extent else 1f
+
     fun at(time: Float, property: Int = 0): Float {
         val offset = time.coerceIn(0f, 1f) * (SAMPLES - 1)
         val i = offset.toInt()
@@ -93,7 +95,8 @@ internal data class Transition(
                             if (value != identity[k]) changed = true
                         }
                     }
-                    if (changed) layers[plane] = Track(samples)
+                    if (changed)
+                        layers[plane] = Track(samples, (if (side == 0) a else b).legacy == null)
                 }
                 return PageMotion(layers)
             }
@@ -107,8 +110,8 @@ internal fun Modifier.layer(track: Track?, time: () -> Float): Modifier =
     else
         graphicsLayer {
             val t = time()
-            translationX = track.at(t, 0) * size.width / 1024f
-            translationY = track.at(t, 1) * size.height / 1024f
+            translationX = track.offset(t, 0, size.width)
+            translationY = track.offset(t, 1, size.height)
             scaleX = track.at(t, 2)
             scaleY = track.at(t, 3)
             rotationZ = track.at(t, 4)

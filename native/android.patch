@@ -89,11 +89,11 @@
 @@ -440,6 +440,7 @@
  }
  
- fn sniff_video(base: Option<&Path>, background: &str) -> bool {
-+    if base.is_none() { return false; }
-     let Some(path) = asset::resolve_local(base, background, asset::Access::Confined) else {
-         return false;
-     };
+ fn sniff_media(base: Option<&Path>, background: &str) -> Option<BackgroundType> {
++    base?;
+     let path = asset::resolve_local(base, background, asset::Access::Confined)?;
+     let mut file = std::fs::File::open(path).ok()?;
+     let mut prefix = [0_u8; 4096];
 --- a/pinpoint-core/c-oracle.c
 +++ b/pinpoint-core/c-oracle.c
 @@ -209,7 +209,7 @@

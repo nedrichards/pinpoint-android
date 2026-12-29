@@ -1,5 +1,5 @@
 use crate::transition_renderer::{TransitionPlan, duration_with_legacy, plan, plan_with_legacy};
-use pinpoint_core::presentation::{Slide, TransitionLayer};
+use pinpoint_core::presentation::Slide;
 use pinpoint_core::transition::{LayerState, LegacyTransition, TransitionState, is_builtin};
 use serde_json::json;
 
@@ -24,15 +24,6 @@ fn layers(state: TransitionState) -> [[f32; 8]; 4] {
     )
 }
 
-fn whole_fade(slide: &Slide, legacy: Option<&LegacyTransition>) -> bool {
-    (slide.transition == "fade"
-        && matches!(
-            slide.transition_layer,
-            TransitionLayer::Default | TransitionLayer::All
-        ))
-        || (!slide.transition.is_empty() && !is_builtin(&slide.transition) && legacy.is_none())
-}
-
 pub fn sample(input: &str) -> Result<String, String> {
     let (previous, current, back, out, incoming): (Slide, Slide, bool, String, String) =
         serde_json::from_str(input).map_err(|e| e.to_string())?;
@@ -50,8 +41,6 @@ pub fn sample(input: &str) -> Result<String, String> {
     let out_ms = duration_with_legacy(&previous, false, back, a).as_millis() as u32;
     let in_ms = duration_with_legacy(&current, true, back, b).as_millis() as u32;
     let duration = out_ms.max(in_ms);
-    // Keep the lower page opaque for a true source-over dissolve.
-    let dissolve = out_ms > 0 && in_ms > 0 && whole_fade(&previous, a) && whole_fade(&current, b);
     let mut above = false;
     let mut frames = Vec::new();
     let mut curls = Vec::new();
@@ -65,9 +54,7 @@ pub fn sample(input: &str) -> Result<String, String> {
         match frame {
             TransitionPlan::Layers(mut pair) => {
                 above = pair.previous_above;
-                if dissolve {
-                    pair.previous.actor.opacity = 1.0;
-                }
+                pair.scale_for_stage(&previous, &current, 1.0, 1.0);
                 frames.push([layers(pair.previous), layers(pair.current)]);
             }
             TransitionPlan::PageCurl(pair) => {
