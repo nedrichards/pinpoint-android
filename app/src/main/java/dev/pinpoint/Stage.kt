@@ -28,27 +28,12 @@ private fun color(name: String, fallback: Int = Color.BLACK) = slideColor(name) 
 
 private class Caption(s: Slide) {
     val j = s.json
-    val font = j.str("font")
+    val font = slideFont(j.str("font"))
     val paint =
         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             color = color(j.str("text_color"), Color.WHITE)
-            textSize =
-                Regex("""[0-9]+(?:\.[0-9]+)?""")
-                    .findAll(font)
-                    .lastOrNull()
-                    ?.value
-                    ?.toFloatOrNull()
-                    ?.coerceIn(1f, 512f) ?: 60f
-            typeface =
-                Typeface.create(
-                    when {
-                        font.contains("mono", true) -> "monospace"
-                        font.startsWith("serif", true) -> "serif"
-                        else -> "sans-serif"
-                    },
-                    (if (font.contains("bold", true)) 1 else 0) +
-                        (if (font.contains("italic", true)) 2 else 0),
-                )
+            textSize = font.pixels
+            typeface = font.face()
         }
     val body = slideText(s.text, j.getBoolean("use_markup"))
     val layout =
@@ -127,7 +112,10 @@ private fun transitionFiles(d: Deck, from: Slide, to: Slide): State<Map<String, 
             withContext(Dispatchers.IO) {
                 paths.associateWith { path ->
                     runCatching {
-                            resolver.openInputStream(d.files.getValue(path))?.bounded(1048576)
+                            d.transitions[path]
+                                ?: resolver
+                                    .openInputStream(d.files.getValue(path))
+                                    ?.bounded(1048576)
                         }
                         .getOrNull()
                         .orEmpty()
@@ -144,6 +132,7 @@ fun Stage(
     live: Boolean = false,
     paused: Boolean = false,
     override: Uri? = null,
+    overrideKind: String? = null,
     preview: Boolean = !live,
 ) {
     val window = LocalWindowInfo.current.containerSize
@@ -156,8 +145,13 @@ fun Stage(
     val from = d.slides[old]
     val to = d.slides[index]
     val moving by remember(progress) { derivedStateOf { progress.value < 1f } }
+    val replacement =
+        remember(d, index, overrideKind) {
+            overrideKind?.let { Slide(to.json, to.legacy != null, it) }
+        }
+    fun slideAt(i: Int) = if (replacement != null && i == index) replacement else d.slides[i]
     fun asset(i: Int): Pair<Uri, String>? {
-        val s = d.slides[i]
+        val s = slideAt(i)
         return (override ?: d.files[s.asset])?.let { it to s.type }
     }
     val current = asset(index)
@@ -220,7 +214,7 @@ fun Stage(
     Box(modifier.clipToBounds().background(androidx.compose.ui.graphics.Color.Black)) {
         for (i in layers) key(d, i) {
             val target = i == index
-            val s = d.slides[i]
+            val s = slideAt(i)
             val uri = override ?: d.files[s.asset]
             val bitmap =
                 when {

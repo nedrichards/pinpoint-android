@@ -68,28 +68,63 @@ private fun XmlPullParser.styles(): List<Any> = buildList {
                     "font_family",
                     "face" -> add(TypefaceSpan(value))
                     "weight" ->
-                        if (
-                            value in listOf("bold", "heavy", "ultrabold") ||
-                                (value.toIntOrNull() ?: 0) >= 600
-                        )
-                            add(StyleSpan(Typeface.BOLD))
+                        weightOf(value)?.let { w ->
+                            add(
+                                FontSpan {
+                                    typeface =
+                                        Typeface.create(typeface, w, typeface?.isItalic == true)
+                                }
+                            )
+                        }
+                    "letter_spacing",
+                    "rise" -> {
+                        val spacing = getAttributeName(i) == "letter_spacing"
+                        value.toIntOrNull()?.let {
+                            val px = (it * POINT / 1024f).coerceIn(-4096f, 4096f)
+                            add(
+                                FontSpan {
+                                    if (spacing) letterSpacing = px / textSize.coerceAtLeast(1f)
+                                    else baselineShift -= px.toInt()
+                                }
+                            )
+                        }
+                    }
+                    "alpha",
+                    "fgalpha" -> {
+                        val unit = if (value.endsWith("%")) 100f else 65535f
+                        value
+                            .removeSuffix("%")
+                            .toFloatOrNull()
+                            ?.takeIf { it in 0f..unit }
+                            ?.let { v -> add(FontSpan { alpha = (255 * v / unit).toInt() }) }
+                    }
                     "style" ->
                         if (value == "italic" || value == "oblique") add(StyleSpan(Typeface.ITALIC))
                     "underline" -> if (value != "none") add(UnderlineSpan())
                     "strikethrough" -> if (value == "true") add(StrikethroughSpan())
-                    "size" ->
+                    "size",
+                    "font_size" ->
                         when (value) {
+                            "xx-large" -> add(RelativeSizeSpan(1.728f))
+                            "x-large" -> add(RelativeSizeSpan(1.44f))
                             "large",
                             "larger" -> add(RelativeSizeSpan(1.2f))
                             "small",
                             "smaller" -> add(RelativeSizeSpan(1 / 1.2f))
-                            else ->
-                                if (value.endsWith("%"))
-                                    value
-                                        .dropLast(1)
-                                        .toFloatOrNull()
-                                        ?.takeIf { it in 1f..1000f }
-                                        ?.let { add(RelativeSizeSpan(it / 100f)) }
+                            "x-small" -> add(RelativeSizeSpan(1 / 1.44f))
+                            "xx-small" -> add(RelativeSizeSpan(1 / 1.728f))
+                            else -> {
+                                val amount =
+                                    value.removeSuffix("%").removeSuffix("pt").toFloatOrNull()
+                                        ?: continue
+                                if (value.endsWith("%")) {
+                                    if (amount in 1f..1000f) add(RelativeSizeSpan(amount / 100f))
+                                } else {
+                                    val px =
+                                        amount * POINT / if (value.endsWith("pt")) 1f else 1024f
+                                    if (px in 1f..4096f) add(FontSpan { textSize = px })
+                                }
+                            }
                         }
                 }
             }

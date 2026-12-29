@@ -36,10 +36,24 @@ fun safePath(path: String) =
 
 fun JSONObject.str(field: String) = if (isNull(field)) "" else getString(field)
 
-class Slide(val json: JSONObject, external: Boolean) {
-    val type = json.str("background_type")
+internal fun mediaKind(bytes: ByteArray, fallback: String): String {
+    val data = bytes.toString(Charsets.ISO_8859_1)
+    val xml = bytes.toString(Charsets.UTF_8).removePrefix("\uFEFF").trimStart()
+    val root = if (xml.startsWith("<?xml")) xml.substringAfter("?>", "").trimStart() else xml
+    return when {
+        data.startsWith("GIF8") -> "Gif"
+        data.startsWith("OggS") ||
+            data.startsWith("\u001aE\u00df\u00a3") ||
+            data.startsWith("ftyp", 4) -> "Video"
+        Regex("^<svg(?:\\s|/?>)").containsMatchIn(root) -> "Svg"
+        else -> fallback
+    }
+}
+
+class Slide(val json: JSONObject, external: Boolean, detected: String? = null) {
+    val type = detected ?: json.str("background_type")
     val background = json.str("background")
-    val asset = background.takeIf { type in listOf("Image", "Video", "Svg") }
+    val asset = background.takeIf { type in listOf("Image", "Video", "Svg", "Gif") }
     val legacy = if (external) json.str("transition").removeSuffix(".json") + ".json" else null
     val notes = json.str("speaker_notes")
     val text = json.str("text")
@@ -53,6 +67,8 @@ class Deck(
     val offline: Boolean = false,
     val problems: Map<String, String> = emptyMap(),
     private val parsed: JSONObject = Core.parse(source),
+    kinds: Map<String, String> = emptyMap(),
+    val transitions: Map<String, String> = emptyMap(),
 ) {
     private val deck = parsed.getJSONObject("deck")
     val target = deck.getJSONObject("defaults").getDouble("duration") * 60
@@ -61,7 +77,12 @@ class Deck(
             .getJSONArray("slides")
             .let { a ->
                 List(a.length()) {
-                    Slide(a.getJSONObject(it), parsed.getJSONArray("external").getBoolean(it))
+                    val json = a.getJSONObject(it)
+                    Slide(
+                        json,
+                        parsed.getJSONArray("external").getBoolean(it),
+                        kinds[json.str("background")],
+                    )
                 }
             }
             .also { require(it.isNotEmpty()) { "Empty presentation" } }
@@ -72,8 +93,13 @@ class Deck(
     val missing
         get() = refs.keys - files.keys
 
-    fun resolved(files: Map<String, Uri>, offline: Boolean, problems: Map<String, String>) =
-        Deck(id, name, source, files, offline, problems, parsed)
+    fun resolved(
+        files: Map<String, Uri>,
+        offline: Boolean,
+        problems: Map<String, String>,
+        kinds: Map<String, String> = emptyMap(),
+        transitions: Map<String, String> = emptyMap(),
+    ) = Deck(id, name, source, files, offline, problems, parsed, kinds, transitions)
 
     fun timed(times: DoubleArray): String {
         require(times.size == slides.size && times.all { it.isFinite() && it >= 0 })
@@ -198,18 +224,41 @@ class Library(private val context: Context) {
         old?.deleteRecursively()
     }
 
-    fun checkAsset(uri: Uri, slide: Slide, path: String): String? {
+    fun checkAsset(
+        uri: Uri,
+        slide: Slide,
+        path: String,
+        onKind: (String) -> Unit = {},
+        onTransition: (String) -> Unit = {},
+    ): String? {
         return try {
+            val kind =
+                if (slide.legacy == path) null
+                else {
+                    val prefix = ByteArray(4096)
+                    val length =
+                        requireNotNull(resolver.openInputStream(uri)).use { input ->
+                            var used = 0
+                            while (used < prefix.size) {
+                                val n = input.read(prefix, used, prefix.size - used)
+                                if (n <= 0) break
+                                used += n
+                            }
+                            used
+                        }
+                    mediaKind(prefix.copyOf(length), slide.json.str("background_type"))
+                }
             when {
                 slide.legacy == path -> {
                     val text = requireNotNull(resolver.openInputStream(uri)).bounded(1048576)
                     Core.request("legacy\n$text")
+                    onTransition(text)
                 }
-                slide.type == "Svg" ->
+                kind == "Svg" ->
                     requireNotNull(resolver.openInputStream(uri)).use {
                         com.caverock.androidsvg.SVG.getFromInputStream(it)
                     }
-                slide.type == "Image" -> {
+                kind == "Image" || kind == "Gif" -> {
                     val bounds =
                         android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     resolver.openInputStream(uri).use {
@@ -217,7 +266,7 @@ class Library(private val context: Context) {
                     }
                     if (bounds.outWidth <= 0) return "Unsupported or damaged image"
                 }
-                slide.type == "Video" -> {
+                kind == "Video" -> {
                     val metadata = android.media.MediaMetadataRetriever()
                     try {
                         metadata.setDataSource(context, uri)
@@ -232,6 +281,7 @@ class Library(private val context: Context) {
                     }
                 }
             }
+            if (kind != null) onKind(kind)
             null
         } catch (_: SecurityException) {
             "Access denied"
@@ -263,6 +313,9 @@ class Library(private val context: Context) {
         val deck = Deck(id, name, source, emptyMap())
         val files = mutableMapOf<String, Uri>()
         val problems = mutableMapOf<String, String>()
+        val kinds = mutableMapOf<String, String>()
+        val transitions = mutableMapOf<String, String>()
+        var remaining = 4 * 1024 * 1024
         for (path in deck.refs.keys) {
             if (!safePath(path) && copy == null && replacement(id, path) == null) continue
             val original =
@@ -300,7 +353,13 @@ class Library(private val context: Context) {
                 else listOfNotNull(original)
             val slide = deck.slides[deck.refs.getValue(path).first()]
             for (uri in candidates) {
-                val issue = checkAsset(uri, slide, path)
+                val issue =
+                    checkAsset(uri, slide, path, { kinds[path] = it }) { text ->
+                        if (text.length <= remaining) {
+                            transitions[path] = text
+                            remaining -= text.length
+                        }
+                    }
                 if (issue == null) {
                     files[path] = uri
                     problems.remove(path)
@@ -317,7 +376,7 @@ class Library(private val context: Context) {
             .putLong("date$id", System.currentTimeMillis())
             .putInt("missing$id", (deck.refs.keys - files.keys).size)
             .apply()
-        val ready = deck.resolved(files, copy != null, problems)
+        val ready = deck.resolved(files, copy != null, problems, kinds, transitions)
         runCatching { writeThumbnail(context, ready, thumbnail(id)) }
         return ready
     }

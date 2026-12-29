@@ -275,6 +275,7 @@ private fun Video(s: Slide, uri: Uri, paused: Boolean, frame: LiveFrame) {
                     }
                 }
         }
+        player.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
         player.setVideoTextureView(texture)
         player.setMediaItem(MediaItem.fromUri(uri))
         player.prepare()
@@ -313,6 +314,71 @@ private fun Modifier.mediaPlacement(
     }
 }
 
+internal fun animatedGif(ctx: android.content.Context, uri: Uri) =
+    ImageDecoder.decodeDrawable(ImageDecoder.createSource(ctx.contentResolver, uri)) {
+        decoder,
+        info,
+        _ ->
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+        val size =
+            backgroundSize(
+                "Unscaled",
+                IntSize(info.size.width, info.size.height),
+                IntSize(1920, 1920),
+            )
+        decoder.setTargetSize(size.width, size.height)
+    } as? android.graphics.drawable.AnimatedImageDrawable
+
+@Composable
+private fun drawGif(
+    s: Slide,
+    uri: Uri,
+    poster: BackgroundImage,
+    paused: Boolean,
+    frame: LiveFrame,
+): Boolean {
+    val ctx = LocalContext.current
+    val animation by
+        produceState<android.graphics.drawable.AnimatedImageDrawable?>(null, uri) {
+            value =
+                withContext(Dispatchers.IO) { runCatching { animatedGif(ctx, uri) }.getOrNull() }
+        }
+    val drawable = animation ?: return false
+    AndroidView(
+        {
+            android.widget.ImageView(it).apply {
+                scaleType = android.widget.ImageView.ScaleType.FIT_XY
+            }
+        },
+        Modifier.mediaPlacement(s, poster.intrinsic, true),
+        update = { it.setImageDrawable(drawable) },
+    )
+    DisposableEffect(drawable, paused) {
+        drawable.repeatCount = android.graphics.drawable.AnimatedImageDrawable.REPEAT_INFINITE
+        if (!paused) drawable.start()
+        frame.capture = {
+            val pixels =
+                androidx.core.graphics.createBitmap(
+                    drawable.intrinsicWidth,
+                    drawable.intrinsicHeight,
+                )
+            val bounds = drawable.copyBounds()
+            try {
+                drawable.setBounds(0, 0, pixels.width, pixels.height)
+                drawable.draw(Canvas(pixels))
+            } finally {
+                drawable.bounds = bounds
+            }
+            BackgroundImage(pixels, poster.intrinsic)
+        }
+        onDispose {
+            frame.capture = null
+            drawable.stop()
+        }
+    }
+    return true
+}
+
 @Composable
 internal fun Media(
     s: Slide,
@@ -332,6 +398,14 @@ internal fun Media(
                 android.content.pm.PackageManager.PERMISSION_GRANTED
     )
         CameraFeed(s, frame)
+    if (
+        s.type == "Gif" &&
+            live &&
+            uri != null &&
+            bitmap != null &&
+            key(uri) { drawGif(s, uri, bitmap, paused, frame) }
+    )
+        return
     // A static frame survives player teardown, previews and software curl capture.
     if (bitmap != null) {
         val paint = remember { Paint(Paint.FILTER_BITMAP_FLAG) }

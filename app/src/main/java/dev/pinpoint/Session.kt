@@ -50,7 +50,7 @@ class Session(app: Application, val state: SavedStateHandle) : AndroidViewModel(
     var choices by mutableStateOf(listOf<Pair<String, Uri>>())
     var tree: Uri? = null
     var path by mutableStateOf("")
-    var candidate by mutableStateOf<Uri?>(null)
+    var candidate by mutableStateOf<Pair<Uri, String?>?>(null)
     var controls by mutableStateOf(false)
     var full by mutableStateOf(false)
     var external by mutableStateOf(false)

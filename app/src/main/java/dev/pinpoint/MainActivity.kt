@@ -74,9 +74,17 @@ class MainActivity : ComponentActivity(), DisplayManager.DisplayListener {
                 val d = s.deck ?: return@registerForActivityResult
                 val path = s.path
                 s.work({
-                    s.library.checkAsset(u, d.slides[d.refs.getValue(path).first()], path)
-                }) { error ->
-                    if (error == null) s.candidate = u else s.message = error
+                    var kind: String? = null
+                    val issue =
+                        s.library.checkAsset(
+                            u,
+                            d.slides[d.refs.getValue(path).first()],
+                            path,
+                            { kind = it },
+                        )
+                    issue to kind
+                }) { (error, kind) ->
+                    if (error == null) s.candidate = u to kind else s.message = error
                 }
             }
         }
@@ -482,7 +490,7 @@ private fun Review(s: Session, d: Deck, folder: () -> Unit, choose: () -> Unit) 
                     }
             }
         }
-        candidate?.let { u ->
+        candidate?.let { (u, kind) ->
             val slides = d.refs.getValue(path)
             AlertDialog(
                 onDismissRequest = { candidate = null },
@@ -499,6 +507,7 @@ private fun Review(s: Session, d: Deck, folder: () -> Unit, choose: () -> Unit) 
                                 preview = true,
                                 live = true,
                                 override = u,
+                                overrideKind = kind,
                             )
                         else Text("Use selected transition file")
                         Text(
