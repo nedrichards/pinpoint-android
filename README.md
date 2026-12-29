@@ -68,3 +68,9 @@ Run `./vendor-core.sh check` offline or `./vendor-core.sh compare` with a siblin
 Both builds use com.nedrichards.pinpoint. In ignored local.properties set `androidDebugSigning.storeFile` to an existing debug keystore. The standard Android debug credentials apply unless overridden with the same prefix and storePassword, keyAlias or keyPassword. Set `pinpoint.debugSignRelease=true` for personal release builds signed with that key.
 
 Production signing takes priority. Supply storeFile, storePassword, keyAlias and keyPassword in ignored keystore.properties, or use pinpoint-prefixed Gradle or local properties. Environment fallbacks are PINPOINT_KEYSTORE_FILE, PINPOINT_KEYSTORE_PASSWORD, PINPOINT_KEY_ALIAS and PINPOINT_KEY_PASSWORD. Partial configuration fails the build.
+
+## Releases and updates
+
+The [GitHub releases](https://github.com/nedrichards/pinpoint-android/releases) contain the initial personal-testing APK and its SHA-256 checksum. The initial APK is signed with the maintainer's local Android debug key. Updates must use the same signing certificate and a higher `versionCode`. Keep that key backed up securely.
+
+For a production build, configure all four signing properties described above. An explicitly configured production key takes priority over the personal debug signing option. Never commit keystores or passwords. See [CHANGELOG.md](CHANGELOG.md) for release notes.
