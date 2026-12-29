@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Fix the hosted Android SDK setup to install the supported platform tools.
+- Advance the version code for installation over 0.1.0 using the same signing key.
+
 ## 0.1.0
 
 Initial Android release for phone and Chromebook.
